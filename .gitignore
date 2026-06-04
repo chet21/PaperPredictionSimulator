@@ -9,3 +9,8 @@ data/
 .gocache/
 .gomodcache/
 .gopath/
+
+# TypeScript build artifacts
+*.tsbuildinfo
+web/vite.config.js
+web/vite.config.d.ts
