@@ -1,0 +1,11 @@
+.env
+simulator.db
+*.db
+*.sqlite
+node_modules/
+web/node_modules/
+web/dist/
+data/
+.gocache/
+.gomodcache/
+.gopath/

@@ -1,0 +1,107 @@
+package main
+
+import (
+	"context"
+	"log"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"btc-paper-simulator/internal/api"
+	"btc-paper-simulator/internal/config"
+	"btc-paper-simulator/internal/marketdata"
+	"btc-paper-simulator/internal/simulator"
+	"btc-paper-simulator/internal/storage"
+)
+
+func main() {
+	cfg := config.Load()
+
+	store, err := storage.New(cfg.DatabasePath)
+	if err != nil {
+		log.Fatalf("failed to init storage: %v", err)
+	}
+	defer store.Close()
+
+	hub := api.NewHub()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	var provider marketdata.Provider
+	marketSource := strings.ToLower(strings.TrimSpace(cfg.MarketSource))
+	switch marketSource {
+	case "simulated":
+		provider = marketdata.SimulatedProvider{Interval: time.Duration(cfg.TickInterval) * time.Second, StartAt: 60000}
+	case "binance":
+		provider = buildBinanceProvider(cfg, false)
+	case "polymarket":
+		provider = buildBinanceProvider(cfg, true)
+	default:
+		if cfg.UseBinance {
+			provider = buildBinanceProvider(cfg, cfg.PolymarketRoundSync)
+		} else {
+			provider = marketdata.SimulatedProvider{Interval: time.Duration(cfg.TickInterval) * time.Second, StartAt: 60000}
+		}
+	}
+
+	engine := &simulator.Engine{
+		Store:        store,
+		Provider:     provider,
+		Broadcaster:  hub,
+		StartBalance: cfg.StartBalance,
+		PaperPolymarket: simulator.PaperPolymarketConfig{
+			Enabled:     cfg.PaperPolymarketEnabled,
+			BaseURL:     cfg.PolymarketBaseURL,
+			SeriesSlug:  cfg.PolymarketSeriesSlug,
+			SlugPattern: cfg.PolymarketSlugPattern,
+			SlippageBps: cfg.PaperPolymarketSlippageBps,
+			FeeBps:      cfg.PaperPolymarketFeeBps,
+		},
+		AutoLearn: simulator.AutoLearnConfig{
+			Enabled:            cfg.AutoLearnEnabled,
+			Window:             cfg.AutoLearnWindow,
+			MinTrades:          cfg.AutoLearnMinTrades,
+			CooldownResolved:   cfg.AutoLearnCooldownResolved,
+			WinRateLow:         cfg.AutoLearnWinRateLow,
+			WinRateHigh:        cfg.AutoLearnWinRateHigh,
+			StepUp:             cfg.AutoLearnStepUp,
+			StepDown:           cfg.AutoLearnStepDown,
+			MinConfidenceFloor: cfg.AutoLearnMinConfidenceFloor,
+			MaxConfidenceCeil:  cfg.AutoLearnMaxConfidenceCeil,
+			LossStreakTrigger:  cfg.AutoLearnLossStreakTrigger,
+		},
+	}
+	go engine.Start(ctx)
+
+	server := api.NewServer(store, hub, cfg.StartBalance, api.MarketReferenceConfig{
+		Enabled:          strings.EqualFold(strings.TrimSpace(cfg.MarketSource), "polymarket") || cfg.PolymarketRoundSync,
+		PolymarketURL:    cfg.PolymarketBaseURL,
+		PolymarketSeries: cfg.PolymarketSeriesSlug,
+		PolymarketSlug:   cfg.PolymarketSlugPattern,
+	})
+	router := server.Router()
+
+	log.Printf("btc-paper-simulator api listening on :%s", cfg.Port)
+	if err := router.Run(":" + cfg.Port); err != nil {
+		log.Fatalf("server error: %v", err)
+	}
+}
+
+func buildBinanceProvider(cfg config.AppConfig, forcePolymarketRounds bool) marketdata.Provider {
+	usePolymarketRounds := forcePolymarketRounds || cfg.PolymarketRoundSync
+
+	provider := marketdata.BinanceProvider{
+		Interval: time.Duration(cfg.TickInterval) * time.Second,
+	}
+	if usePolymarketRounds {
+		provider.SourceLabel = "binance_polymarket_rounds"
+		provider.RoundResolver = &marketdata.PolymarketRoundResolver{
+			BaseURL:     cfg.PolymarketBaseURL,
+			SeriesSlug:  cfg.PolymarketSeriesSlug,
+			SlugPattern: cfg.PolymarketSlugPattern,
+		}
+	}
+	return provider
+}
