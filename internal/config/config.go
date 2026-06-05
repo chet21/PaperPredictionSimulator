@@ -34,6 +34,17 @@ type AppConfig struct {
 	AutoLearnMinConfidenceFloor float64
 	AutoLearnMaxConfidenceCeil  float64
 	AutoLearnLossStreakTrigger  int
+	LiveTradingEnabled          bool
+	LiveTradingMode             string
+	LiveTradingExecutorURL      string
+	LiveTradingExecutorSecret   string
+	LiveTradingOrderType        string
+	LiveTradingMinConfidence    float64
+	LiveTradingMaxAmount        float64
+	LiveTradingMaxPrice         float64
+	LiveTradingMinRoundSeconds  int
+	LiveTradingTimeoutSeconds   int
+	LiveTradingDashboardWebhook bool
 }
 
 func Load() AppConfig {
@@ -66,6 +77,17 @@ func Load() AppConfig {
 		AutoLearnMinConfidenceFloor: getEnvFloat("AUTO_LEARN_MIN_CONFIDENCE_FLOOR", 0.2),
 		AutoLearnMaxConfidenceCeil:  getEnvFloat("AUTO_LEARN_MAX_CONFIDENCE_CEIL", 0.75),
 		AutoLearnLossStreakTrigger:  getEnvInt("AUTO_LEARN_LOSS_STREAK_TRIGGER", 3),
+		LiveTradingEnabled:          getEnvBool("LIVE_TRADING_ENABLED", false),
+		LiveTradingMode:             getEnv("LIVE_TRADING_MODE", "disabled"),
+		LiveTradingExecutorURL:      getEnv("LIVE_TRADING_EXECUTOR_URL", ""),
+		LiveTradingExecutorSecret:   getEnv("LIVE_TRADING_EXECUTOR_SECRET", ""),
+		LiveTradingOrderType:        getEnv("LIVE_TRADING_ORDER_TYPE", "FOK"),
+		LiveTradingMinConfidence:    getEnvFloat("LIVE_TRADING_MIN_CONFIDENCE", 0.65),
+		LiveTradingMaxAmount:        getEnvFloat("LIVE_TRADING_MAX_AMOUNT", 1),
+		LiveTradingMaxPrice:         getEnvFloat("LIVE_TRADING_MAX_PRICE", 0.99),
+		LiveTradingMinRoundSeconds:  getEnvInt("LIVE_TRADING_MIN_ROUND_SECONDS", 30),
+		LiveTradingTimeoutSeconds:   getEnvInt("LIVE_TRADING_TIMEOUT_SECONDS", 4),
+		LiveTradingDashboardWebhook: getEnvBool("LIVE_TRADING_DASHBOARD_WEBHOOK_ENABLED", false),
 	}
 }
 

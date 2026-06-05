@@ -1,0 +1,35 @@
+services:
+  api:
+    environment:
+      LIVE_TRADING_ENABLED: "true"
+      LIVE_TRADING_MODE: ${LIVE_TRADING_MODE:-disabled}
+      LIVE_TRADING_EXECUTOR_URL: http://polymarket-executor:8787/orders
+      LIVE_TRADING_EXECUTOR_SECRET: ${LIVE_TRADING_EXECUTOR_SECRET:-}
+      LIVE_TRADING_DASHBOARD_WEBHOOK_ENABLED: "true"
+    depends_on:
+      - polymarket-executor
+
+  polymarket-executor:
+    build:
+      context: ./polymarket-executor
+    container_name: polymarket-executor
+    env_file:
+      - .env
+    environment:
+      EXECUTOR_PORT: 8787
+      EXECUTOR_LIVE_ENABLED: ${EXECUTOR_LIVE_ENABLED:-false}
+      EXECUTOR_SHARED_SECRET: ${LIVE_TRADING_EXECUTOR_SECRET:-}
+      EXECUTOR_MAX_AMOUNT_USDC: ${EXECUTOR_MAX_AMOUNT_USDC:-1}
+      EXECUTOR_MAX_PRICE: ${EXECUTOR_MAX_PRICE:-0.99}
+      EXECUTOR_MIN_ROUND_SECONDS: ${EXECUTOR_MIN_ROUND_SECONDS:-30}
+      POLYMARKET_PRIVATE_KEY: ${POLYMARKET_PRIVATE_KEY:-}
+      POLYMARKET_FUNDER_ADDRESS: ${POLYMARKET_FUNDER_ADDRESS:-}
+      POLYMARKET_SIGNATURE_TYPE: ${POLYMARKET_SIGNATURE_TYPE:-}
+      POLYMARKET_CHAIN_ID: ${POLYMARKET_CHAIN_ID:-137}
+      POLYMARKET_CLOB_HOST: ${POLYMARKET_CLOB_HOST:-https://clob.polymarket.com}
+      POLYMARKET_RPC_URL: ${POLYMARKET_RPC_URL:-https://polygon-rpc.com}
+      CLOB_API_KEY: ${CLOB_API_KEY:-}
+      CLOB_SECRET: ${CLOB_SECRET:-}
+      CLOB_PASS_PHRASE: ${CLOB_PASS_PHRASE:-}
+    ports:
+      - "8787:8787"

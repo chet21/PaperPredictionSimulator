@@ -131,6 +131,56 @@ func TestParseOutcomePairMapsByOutcomeLabel(t *testing.T) {
 	}
 }
 
+func TestParseOutcomeTokenPairMapsByOutcomeLabel(t *testing.T) {
+	up, down := parseOutcomeTokenPair([]struct {
+		Slug           string  `json:"slug"`
+		StartDate      string  `json:"startDate"`
+		EndDate        string  `json:"endDate"`
+		EventStartTime string  `json:"eventStartTime"`
+		Outcomes       string  `json:"outcomes"`
+		OutcomePrices  string  `json:"outcomePrices"`
+		CLOBTokenIDs   string  `json:"clobTokenIds"`
+		LastTradePrice float64 `json:"lastTradePrice"`
+	}{
+		{
+			Outcomes:     `["Down","Up"]`,
+			CLOBTokenIDs: `["down-token","up-token"]`,
+		},
+	})
+
+	if up != "up-token" {
+		t.Fatalf("expected UP token, got %q", up)
+	}
+	if down != "down-token" {
+		t.Fatalf("expected DOWN token, got %q", down)
+	}
+}
+
+func TestParseOutcomeTokenPairFallsBackToOrder(t *testing.T) {
+	up, down := parseOutcomeTokenPair([]struct {
+		Slug           string  `json:"slug"`
+		StartDate      string  `json:"startDate"`
+		EndDate        string  `json:"endDate"`
+		EventStartTime string  `json:"eventStartTime"`
+		Outcomes       string  `json:"outcomes"`
+		OutcomePrices  string  `json:"outcomePrices"`
+		CLOBTokenIDs   string  `json:"clobTokenIds"`
+		LastTradePrice float64 `json:"lastTradePrice"`
+	}{
+		{
+			Outcomes:     `["Yes","No"]`,
+			CLOBTokenIDs: `["first-token","second-token"]`,
+		},
+	})
+
+	if up != "first-token" {
+		t.Fatalf("expected first token fallback for UP, got %q", up)
+	}
+	if down != "second-token" {
+		t.Fatalf("expected second token fallback for DOWN, got %q", down)
+	}
+}
+
 func TestFetchCLOBBestAskSelectsLowestAsk(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return jsonResponse(`{

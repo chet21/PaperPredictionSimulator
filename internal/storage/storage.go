@@ -101,6 +101,35 @@ type AutoLearnEvent struct {
 	OutcomeWinRateDelta      float64   `json:"outcome_win_rate_delta"`
 }
 
+type TradeExecution struct {
+	ID           int64              `json:"id"`
+	PredictionID int64              `json:"prediction_id"`
+	ExperimentID *int64             `json:"experiment_id,omitempty"`
+	RoundID      int64              `json:"round_id"`
+	CreatedAt    time.Time          `json:"created_at"`
+	Source       string             `json:"source"`
+	StrategyName string             `json:"strategy_name"`
+	Mode         string             `json:"mode"`
+	Status       string             `json:"status"`
+	MarketSlug   string             `json:"market_slug"`
+	TokenID      string             `json:"token_id"`
+	Prediction   strategy.Direction `json:"prediction"`
+	Side         string             `json:"side"`
+	OrderType    string             `json:"order_type"`
+	Amount       float64            `json:"amount"`
+	MaxPrice     *float64           `json:"max_price"`
+	Confidence   float64            `json:"confidence"`
+	Reason       string             `json:"reason"`
+	RequestJSON  string             `json:"request_json"`
+	ResponseJSON string             `json:"response_json"`
+	Error        string             `json:"error"`
+}
+
+type ExecutionSettings struct {
+	Mode      string    `json:"mode"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 func New(path string) (*Store, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -207,6 +236,11 @@ CREATE TABLE IF NOT EXISTS strategy_configs (
   shadow_entry_hard_vol_guard INTEGER NOT NULL DEFAULT 0,
   shadow_entry_state_transition INTEGER NOT NULL DEFAULT 0,
   shadow_entry_session_router INTEGER NOT NULL DEFAULT 0,
+  shadow_trade_baseline INTEGER NOT NULL DEFAULT 0,
+  shadow_trade_asymmetric INTEGER NOT NULL DEFAULT 0,
+  shadow_trade_hard_vol_guard INTEGER NOT NULL DEFAULT 0,
+  shadow_trade_state_transition INTEGER NOT NULL DEFAULT 0,
+  shadow_trade_session_router INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
   is_active INTEGER NOT NULL DEFAULT 1
 );
@@ -259,6 +293,39 @@ CREATE TABLE IF NOT EXISTS autolearn_events (
   new_weight_state_transition REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS trade_executions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  prediction_id INTEGER NOT NULL,
+  experiment_id INTEGER,
+  round_id INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'active',
+  strategy_name TEXT NOT NULL DEFAULT 'active',
+  mode TEXT NOT NULL,
+  status TEXT NOT NULL,
+  market_slug TEXT,
+  token_id TEXT,
+  prediction TEXT NOT NULL,
+  side TEXT NOT NULL,
+  order_type TEXT NOT NULL,
+  amount REAL NOT NULL,
+  max_price REAL,
+  confidence REAL NOT NULL,
+  reason TEXT NOT NULL,
+  request_json TEXT,
+  response_json TEXT,
+  error TEXT,
+  FOREIGN KEY (prediction_id) REFERENCES predictions(id),
+  FOREIGN KEY (experiment_id) REFERENCES strategy_experiments(id),
+  FOREIGN KEY (round_id) REFERENCES rounds(id)
+);
+
+CREATE TABLE IF NOT EXISTS execution_settings (
+  id INTEGER PRIMARY KEY CHECK (id=1),
+  mode TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_price_ticks_timestamp ON price_ticks(timestamp);
 CREATE INDEX IF NOT EXISTS idx_rounds_status_id ON rounds(status, id);
 CREATE INDEX IF NOT EXISTS idx_predictions_round_id ON predictions(round_id);
@@ -269,6 +336,8 @@ CREATE INDEX IF NOT EXISTS idx_strategy_configs_active_id ON strategy_configs(is
 CREATE INDEX IF NOT EXISTS idx_strategy_experiments_round_id ON strategy_experiments(round_id, id);
 CREATE INDEX IF NOT EXISTS idx_strategy_experiments_strategy_name ON strategy_experiments(strategy_name, was_correct);
 CREATE INDEX IF NOT EXISTS idx_autolearn_events_created_at ON autolearn_events(created_at, id);
+CREATE INDEX IF NOT EXISTS idx_trade_executions_created_at ON trade_executions(created_at, id);
+CREATE INDEX IF NOT EXISTS idx_trade_executions_prediction_id ON trade_executions(prediction_id);
 `
 
 	if _, err := s.db.Exec(schema); err != nil {
@@ -281,6 +350,12 @@ CREATE INDEX IF NOT EXISTS idx_autolearn_events_created_at ON autolearn_events(c
 		return err
 	}
 	if err := s.ensureStrategyExperimentPaperColumns(); err != nil {
+		return err
+	}
+	if err := s.ensureTradeExecutionColumns(); err != nil {
+		return err
+	}
+	if err := s.ensureExecutionSettings(); err != nil {
 		return err
 	}
 
@@ -309,9 +384,14 @@ CREATE INDEX IF NOT EXISTS idx_autolearn_events_created_at ON autolearn_events(c
 				shadow_entry_hard_vol_guard,
 				shadow_entry_state_transition,
 				shadow_entry_session_router,
+				shadow_trade_baseline,
+				shadow_trade_asymmetric,
+				shadow_trade_hard_vol_guard,
+				shadow_trade_state_transition,
+				shadow_trade_session_router,
 				updated_at,
 				is_active
-			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
+			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
 			0.4,
 			10,
 			1,
@@ -325,6 +405,11 @@ CREATE INDEX IF NOT EXISTS idx_autolearn_events_created_at ON autolearn_events(c
 			1.0,
 			1.0,
 			1.0,
+			0,
+			0,
+			0,
+			0,
+			0,
 			0,
 			0,
 			0,
@@ -654,6 +739,125 @@ func (s *Store) ListResolvedPredictions(ctx context.Context) ([]Prediction, erro
 		}
 	}
 	return result, rows.Err()
+}
+
+func (s *Store) CreateTradeExecution(ctx context.Context, e TradeExecution) (*TradeExecution, error) {
+	res, err := s.db.ExecContext(ctx,
+		`INSERT INTO trade_executions(
+			prediction_id,
+			experiment_id,
+			round_id,
+			created_at,
+			source,
+			strategy_name,
+			mode,
+			status,
+			market_slug,
+			token_id,
+			prediction,
+			side,
+			order_type,
+			amount,
+			max_price,
+			confidence,
+			reason,
+			request_json,
+			response_json,
+			error
+		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		e.PredictionID,
+		nullableInt64(e.ExperimentID),
+		e.RoundID,
+		e.CreatedAt.UTC().Format(time.RFC3339Nano),
+		defaultString(e.Source, "active"),
+		defaultString(e.StrategyName, "active"),
+		e.Mode,
+		e.Status,
+		nullString(e.MarketSlug),
+		nullString(e.TokenID),
+		string(e.Prediction),
+		e.Side,
+		e.OrderType,
+		e.Amount,
+		nullableFloat(e.MaxPrice),
+		e.Confidence,
+		e.Reason,
+		nullString(e.RequestJSON),
+		nullString(e.ResponseJSON),
+		nullString(e.Error),
+	)
+	if err != nil {
+		return nil, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	e.ID = id
+	return &e, nil
+}
+
+func (s *Store) ListTradeExecutions(ctx context.Context, limit int) ([]TradeExecution, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := s.db.QueryContext(ctx,
+		tradeExecutionSelectSQL()+`
+		 FROM trade_executions ORDER BY id DESC LIMIT ?`,
+		limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	result := make([]TradeExecution, 0)
+	for rows.Next() {
+		item, err := scanTradeExecution(rows)
+		if err != nil {
+			return nil, err
+		}
+		if item != nil {
+			result = append(result, *item)
+		}
+	}
+	return result, rows.Err()
+}
+
+func (s *Store) GetExecutionSettings(ctx context.Context) (ExecutionSettings, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT mode, updated_at FROM execution_settings WHERE id=1`)
+	var (
+		settings  ExecutionSettings
+		updatedAt string
+	)
+	if err := row.Scan(&settings.Mode, &updatedAt); err != nil {
+		return settings, err
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, updatedAt)
+	if err != nil {
+		return settings, err
+	}
+	settings.UpdatedAt = parsed
+	return settings, nil
+}
+
+func (s *Store) UpdateExecutionSettings(ctx context.Context, settings ExecutionSettings) (ExecutionSettings, error) {
+	mode := normalizeExecutionMode(settings.Mode)
+	if mode == "" {
+		return settings, fmt.Errorf("invalid execution mode %q", settings.Mode)
+	}
+	updatedAt := time.Now().UTC()
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO execution_settings(id, mode, updated_at)
+		 VALUES(1, ?, ?)
+		 ON CONFLICT(id) DO UPDATE SET mode=excluded.mode, updated_at=excluded.updated_at`,
+		mode,
+		updatedAt.Format(time.RFC3339Nano),
+	)
+	if err != nil {
+		return settings, err
+	}
+	return ExecutionSettings{Mode: mode, UpdatedAt: updatedAt}, nil
 }
 
 func (s *Store) CreateMistakeReview(ctx context.Context, review MistakeReview) (*MistakeReview, error) {
@@ -1134,7 +1338,12 @@ func (s *Store) GetStrategyConfig(ctx context.Context) (strategy.Config, error) 
 			shadow_entry_asymmetric,
 			shadow_entry_hard_vol_guard,
 			shadow_entry_state_transition,
-			shadow_entry_session_router
+			shadow_entry_session_router,
+			shadow_trade_baseline,
+			shadow_trade_asymmetric,
+			shadow_trade_hard_vol_guard,
+			shadow_trade_state_transition,
+			shadow_trade_session_router
 		 FROM strategy_configs
 		 WHERE is_active=1
 		 ORDER BY id DESC
@@ -1149,6 +1358,11 @@ func (s *Store) GetStrategyConfig(ctx context.Context) (strategy.Config, error) 
 		shadowEntryHardVolGuard       int
 		shadowEntryStateTransition    int
 		shadowEntrySessionRouter      int
+		shadowTradeBaseline           int
+		shadowTradeAsymmetric         int
+		shadowTradeHardVolGuard       int
+		shadowTradeStateTransition    int
+		shadowTradeSessionRouter      int
 	)
 	if err := row.Scan(
 		&cfg.MinConfidence,
@@ -1169,6 +1383,11 @@ func (s *Store) GetStrategyConfig(ctx context.Context) (strategy.Config, error) 
 		&shadowEntryHardVolGuard,
 		&shadowEntryStateTransition,
 		&shadowEntrySessionRouter,
+		&shadowTradeBaseline,
+		&shadowTradeAsymmetric,
+		&shadowTradeHardVolGuard,
+		&shadowTradeStateTransition,
+		&shadowTradeSessionRouter,
 	); err != nil {
 		return cfg, err
 	}
@@ -1179,6 +1398,11 @@ func (s *Store) GetStrategyConfig(ctx context.Context) (strategy.Config, error) 
 	cfg.ShadowEntryHardVolGuard = intToBool(shadowEntryHardVolGuard)
 	cfg.ShadowEntryStateTransition = intToBool(shadowEntryStateTransition)
 	cfg.ShadowEntrySessionRouter = intToBool(shadowEntrySessionRouter)
+	cfg.ShadowTradeBaseline = intToBool(shadowTradeBaseline)
+	cfg.ShadowTradeAsymmetric = intToBool(shadowTradeAsymmetric)
+	cfg.ShadowTradeHardVolGuard = intToBool(shadowTradeHardVolGuard)
+	cfg.ShadowTradeStateTransition = intToBool(shadowTradeStateTransition)
+	cfg.ShadowTradeSessionRouter = intToBool(shadowTradeSessionRouter)
 	return strategy.NormalizeConfig(cfg), nil
 }
 
@@ -1213,9 +1437,14 @@ func (s *Store) UpdateStrategyConfig(ctx context.Context, cfg strategy.Config) e
 			shadow_entry_hard_vol_guard,
 			shadow_entry_state_transition,
 			shadow_entry_session_router,
+			shadow_trade_baseline,
+			shadow_trade_asymmetric,
+			shadow_trade_hard_vol_guard,
+			shadow_trade_state_transition,
+			shadow_trade_session_router,
 			updated_at,
 			is_active
-		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
+		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
 		cfg.MinConfidence,
 		cfg.VirtualAmount,
 		cfg.PaperEntryAmount,
@@ -1234,6 +1463,11 @@ func (s *Store) UpdateStrategyConfig(ctx context.Context, cfg strategy.Config) e
 		boolToInt(cfg.ShadowEntryHardVolGuard),
 		boolToInt(cfg.ShadowEntryStateTransition),
 		boolToInt(cfg.ShadowEntrySessionRouter),
+		boolToInt(cfg.ShadowTradeBaseline),
+		boolToInt(cfg.ShadowTradeAsymmetric),
+		boolToInt(cfg.ShadowTradeHardVolGuard),
+		boolToInt(cfg.ShadowTradeStateTransition),
+		boolToInt(cfg.ShadowTradeSessionRouter),
 		nowString(),
 	); err != nil {
 		return err
@@ -1250,13 +1484,14 @@ func (s *Store) ResetSimulationData(ctx context.Context) error {
 	defer tx.Rollback()
 
 	for _, query := range []string{
+		`DELETE FROM trade_executions`,
 		`DELETE FROM mistake_reviews`,
 		`DELETE FROM strategy_experiments`,
 		`DELETE FROM autolearn_events`,
 		`DELETE FROM predictions`,
 		`DELETE FROM rounds`,
 		`DELETE FROM price_ticks`,
-		`DELETE FROM sqlite_sequence WHERE name IN ('autolearn_events','mistake_reviews','strategy_experiments','predictions','rounds','price_ticks')`,
+		`DELETE FROM sqlite_sequence WHERE name IN ('trade_executions','autolearn_events','mistake_reviews','strategy_experiments','predictions','rounds','price_ticks')`,
 	} {
 		if _, err := tx.ExecContext(ctx, query); err != nil {
 			return err
@@ -1288,6 +1523,11 @@ func (s *Store) ensureStrategyConfigColumns() error {
 		"shadow_entry_hard_vol_guard":       "ALTER TABLE strategy_configs ADD COLUMN shadow_entry_hard_vol_guard INTEGER NOT NULL DEFAULT 0",
 		"shadow_entry_state_transition":     "ALTER TABLE strategy_configs ADD COLUMN shadow_entry_state_transition INTEGER NOT NULL DEFAULT 0",
 		"shadow_entry_session_router":       "ALTER TABLE strategy_configs ADD COLUMN shadow_entry_session_router INTEGER NOT NULL DEFAULT 0",
+		"shadow_trade_baseline":             "ALTER TABLE strategy_configs ADD COLUMN shadow_trade_baseline INTEGER NOT NULL DEFAULT 0",
+		"shadow_trade_asymmetric":           "ALTER TABLE strategy_configs ADD COLUMN shadow_trade_asymmetric INTEGER NOT NULL DEFAULT 0",
+		"shadow_trade_hard_vol_guard":       "ALTER TABLE strategy_configs ADD COLUMN shadow_trade_hard_vol_guard INTEGER NOT NULL DEFAULT 0",
+		"shadow_trade_state_transition":     "ALTER TABLE strategy_configs ADD COLUMN shadow_trade_state_transition INTEGER NOT NULL DEFAULT 0",
+		"shadow_trade_session_router":       "ALTER TABLE strategy_configs ADD COLUMN shadow_trade_session_router INTEGER NOT NULL DEFAULT 0",
 	}
 
 	existing := map[string]bool{}
@@ -1412,6 +1652,64 @@ func (s *Store) ensureStrategyExperimentPaperColumns() error {
 	return nil
 }
 
+func (s *Store) ensureTradeExecutionColumns() error {
+	required := map[string]string{
+		"experiment_id": "ALTER TABLE trade_executions ADD COLUMN experiment_id INTEGER",
+		"source":        "ALTER TABLE trade_executions ADD COLUMN source TEXT NOT NULL DEFAULT 'active'",
+		"strategy_name": "ALTER TABLE trade_executions ADD COLUMN strategy_name TEXT NOT NULL DEFAULT 'active'",
+	}
+
+	existing := map[string]bool{}
+	rows, err := s.db.Query(`PRAGMA table_info(trade_executions)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull, pk int
+		var defaultValue any
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &defaultValue, &pk); err != nil {
+			return err
+		}
+		existing[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for name, ddl := range required {
+		if existing[name] {
+			continue
+		}
+		if _, err := s.db.Exec(ddl); err != nil {
+			return err
+		}
+	}
+	if _, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_trade_executions_experiment_id ON trade_executions(experiment_id)`); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *Store) ensureExecutionSettings() error {
+	var count int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM execution_settings WHERE id=1`).Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	_, err := s.db.Exec(
+		`INSERT INTO execution_settings(id, mode, updated_at) VALUES(1, ?, ?)`,
+		"disabled",
+		nowString(),
+	)
+	return err
+}
+
 func (s *Store) quickCheck() error {
 	row := s.db.QueryRow(`PRAGMA quick_check;`)
 	var result string
@@ -1477,7 +1775,39 @@ func strategyExperimentSelectSQL() string {
 		paper_reason`
 }
 
+func tradeExecutionSelectSQL() string {
+	return `SELECT
+		id,
+		prediction_id,
+		experiment_id,
+		round_id,
+		created_at,
+		source,
+		strategy_name,
+		mode,
+		status,
+		market_slug,
+		token_id,
+		prediction,
+		side,
+		order_type,
+		amount,
+		max_price,
+		confidence,
+		reason,
+		request_json,
+		response_json,
+		error`
+}
+
 func nullableFloat(value *float64) any {
+	if value == nil {
+		return nil
+	}
+	return *value
+}
+
+func nullableInt64(value *int64) any {
 	if value == nil {
 		return nil
 	}
@@ -1489,6 +1819,22 @@ func nullString(value string) any {
 		return nil
 	}
 	return value
+}
+
+func defaultString(value string, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
+}
+
+func normalizeExecutionMode(mode string) string {
+	switch mode {
+	case "disabled", "dry_run", "webhook":
+		return mode
+	default:
+		return ""
+	}
 }
 
 func boolToInt(value bool) int {
@@ -1617,6 +1963,80 @@ func scanPrediction(s scanner) (*Prediction, error) {
 		p.PaperReason = paperReason.String
 	}
 	return &p, nil
+}
+
+func scanTradeExecution(s scanner) (*TradeExecution, error) {
+	var (
+		e            TradeExecution
+		createdAt    string
+		experimentID sql.NullInt64
+		marketSlug   sql.NullString
+		tokenID      sql.NullString
+		prediction   string
+		maxPrice     sql.NullFloat64
+		requestJSON  sql.NullString
+		responseJSON sql.NullString
+		errorText    sql.NullString
+	)
+
+	if err := s.Scan(
+		&e.ID,
+		&e.PredictionID,
+		&experimentID,
+		&e.RoundID,
+		&createdAt,
+		&e.Source,
+		&e.StrategyName,
+		&e.Mode,
+		&e.Status,
+		&marketSlug,
+		&tokenID,
+		&prediction,
+		&e.Side,
+		&e.OrderType,
+		&e.Amount,
+		&maxPrice,
+		&e.Confidence,
+		&e.Reason,
+		&requestJSON,
+		&responseJSON,
+		&errorText,
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	parsed, err := time.Parse(time.RFC3339Nano, createdAt)
+	if err != nil {
+		return nil, err
+	}
+	e.CreatedAt = parsed
+	e.Prediction = strategy.Direction(prediction)
+	if experimentID.Valid {
+		value := experimentID.Int64
+		e.ExperimentID = &value
+	}
+	if marketSlug.Valid {
+		e.MarketSlug = marketSlug.String
+	}
+	if tokenID.Valid {
+		e.TokenID = tokenID.String
+	}
+	if maxPrice.Valid {
+		e.MaxPrice = &maxPrice.Float64
+	}
+	if requestJSON.Valid {
+		e.RequestJSON = requestJSON.String
+	}
+	if responseJSON.Valid {
+		e.ResponseJSON = responseJSON.String
+	}
+	if errorText.Valid {
+		e.Error = errorText.String
+	}
+	return &e, nil
 }
 
 func scanStrategyExperiment(s scanner) (*StrategyExperiment, error) {

@@ -38,6 +38,11 @@ type Config struct {
 	ShadowEntryHardVolGuard       bool    `json:"shadow_entry_hard_vol_guard"`
 	ShadowEntryStateTransition    bool    `json:"shadow_entry_state_transition"`
 	ShadowEntrySessionRouter      bool    `json:"shadow_entry_session_router"`
+	ShadowTradeBaseline           bool    `json:"shadow_trade_baseline"`
+	ShadowTradeAsymmetric         bool    `json:"shadow_trade_asymmetric"`
+	ShadowTradeHardVolGuard       bool    `json:"shadow_trade_hard_vol_guard"`
+	ShadowTradeStateTransition    bool    `json:"shadow_trade_state_transition"`
+	ShadowTradeSessionRouter      bool    `json:"shadow_trade_session_router"`
 }
 
 type Features struct {
@@ -450,6 +455,23 @@ func ShadowEntryEnabled(cfg Config, strategyName string) bool {
 		return cfg.ShadowEntryStateTransition
 	case "session_router_v1":
 		return cfg.ShadowEntrySessionRouter
+	default:
+		return false
+	}
+}
+
+func ShadowTradeEnabled(cfg Config, strategyName string) bool {
+	switch strategyName {
+	case "baseline_abs2":
+		return cfg.ShadowTradeBaseline
+	case "asym_up2_down1":
+		return cfg.ShadowTradeAsymmetric
+	case "hard_vol_guard_up2_down1":
+		return cfg.ShadowTradeHardVolGuard
+	case "state_transition_trap_v1":
+		return cfg.ShadowTradeStateTransition
+	case "session_router_v1":
+		return cfg.ShadowTradeSessionRouter
 	default:
 		return false
 	}

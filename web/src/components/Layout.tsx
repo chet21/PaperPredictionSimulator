@@ -4,6 +4,7 @@ const links = [
   ["/", "Overview"],
   ["/rounds", "Rounds History"],
   ["/predictions", "Predictions History"],
+  ["/trade-executions", "Trade Executions"],
   ["/analyzers", "Analyzers Lab"],
   ["/analytics", "Daily Diagnosis"],
   ["/reviews", "Mistake Reviews"],
@@ -17,7 +18,7 @@ export default function Layout() {
       <div className="mx-auto max-w-7xl">
         <header className="mb-6 rounded-xl border border-slate-700/50 bg-panel/90 p-4 backdrop-blur">
           <h1 className="text-2xl font-semibold tracking-tight">BTCUSDT Paper Prediction Simulator</h1>
-          <p className="text-sm text-slate-300">Paper-only simulator: no real trading, no wallets, no execution.</p>
+          <p className="text-sm text-slate-300">Paper-first simulator with guarded execution audit.</p>
           <nav className="mt-4 flex flex-wrap gap-2">
             {links.map(([to, label]) => (
               <NavLink

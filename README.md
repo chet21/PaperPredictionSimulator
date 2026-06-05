@@ -2,9 +2,10 @@
 
 BTCUSDT short-round direction **paper simulator** with Go + React.
 
-Safety guarantee:
-- This project is simulation-only.
-- No real trading, no wallet/private key integration, no order execution, no betting or real-money positions.
+Safety model:
+- The default project mode is simulation-only.
+- No wallet/private key integration is stored in this Go app.
+- Optional guarded execution automation is disabled by default and uses a webhook boundary for any live order submission.
 
 ## Stack
 - Backend: Go, Gin, SQLite, WebSocket
@@ -58,6 +59,7 @@ web/
 - `GET /api/rounds/current`
 - `GET /api/rounds?limit=100`
 - `GET /api/predictions?limit=100`
+- `GET /api/trade-executions?limit=100`
 - `GET /api/analytics/summary`
 - `GET /api/analytics/diagnostics`
 - `GET /api/analytics/experiments?limit=200`
@@ -96,6 +98,94 @@ When a prediction is created, the app records the public UP/DOWN odds snapshot, 
 `Wait For Target Coefficient` can be enabled for paper entries. For example, target coefficient `2.10` means the simulator waits for an effective share price of about `1 / 2.10 = 0.476` or better before marking a paper entry as filled. If the coefficient is not reached during the round, the paper entry remains `waiting_target` and no shares are purchased.
 
 Strategy Settings includes `Shadow Paper Entries` checkboxes. Enabled shadows continue to run as analyzers, but also create their own paper-only Polymarket entry per round, with separate odds, virtual shares, and paper PnL shown in Analyzers Lab.
+
+Strategy Settings also includes `Shadow Live Trading Permissions`. These are separate per-shadow permissions for guarded execution. A checked shadow can create its own `trade_executions` record and, only when global live mode is `webhook`, submit an order request through the external executor. If global live trading is disabled, no shadow can execute. If global mode is `dry_run`, shadow permissions only create dry-run audit records.
+
+Guarded execution automation can be enabled separately. The Go app does not store wallet private keys and does not sign Polymarket CLOB orders itself. Instead it decides when a trade passes risk checks, records every attempt in `trade_executions`, and can POST the normalized order request to a webhook service that uses an official Polymarket SDK.
+
+`disabled` and `dry_run` can be switched from Strategy Settings without restarting the app. `webhook` can also be shown as `Production Webhook` in Strategy Settings, but only when it is explicitly unlocked by environment configuration.
+
+Dry-run audit mode:
+```bash
+LIVE_TRADING_ENABLED=true
+LIVE_TRADING_MODE=dry_run
+LIVE_TRADING_MIN_CONFIDENCE=0.65
+LIVE_TRADING_MAX_AMOUNT=1
+LIVE_TRADING_MAX_PRICE=0.99
+LIVE_TRADING_MIN_ROUND_SECONDS=30
+```
+
+Webhook mode:
+```bash
+LIVE_TRADING_ENABLED=true
+LIVE_TRADING_MODE=webhook
+LIVE_TRADING_EXECUTOR_URL=http://polymarket-executor:8787/orders
+LIVE_TRADING_EXECUTOR_SECRET=change-this-long-random-secret
+LIVE_TRADING_DASHBOARD_WEBHOOK_ENABLED=true
+LIVE_TRADING_ORDER_TYPE=FOK
+```
+
+`LIVE_TRADING_DASHBOARD_WEBHOOK_ENABLED=true` only allows selecting `Production Webhook` in the dashboard. The app still requires `LIVE_TRADING_EXECUTOR_URL`, per-shadow permissions, and the usual risk checks before any order request is sent.
+
+Real Polymarket order executor:
+```bash
+LIVE_TRADING_EXECUTOR_SECRET=change-this-long-random-secret
+EXECUTOR_LIVE_ENABLED=true
+EXECUTOR_MAX_AMOUNT_USDC=1
+EXECUTOR_MAX_PRICE=0.99
+EXECUTOR_MIN_ROUND_SECONDS=30
+POLYMARKET_PRIVATE_KEY=0x...
+POLYMARKET_FUNDER_ADDRESS=
+POLYMARKET_SIGNATURE_TYPE=
+POLYMARKET_CHAIN_ID=137
+POLYMARKET_CLOB_HOST=https://clob.polymarket.com
+POLYMARKET_RPC_URL=https://polygon-rpc.com
+```
+
+Run with the production-trading override:
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod-trading.yml up --build
+```
+
+The `polymarket-executor` service is the only service that receives `POLYMARKET_PRIVATE_KEY`. It checks `X-Executor-Secret`, requires `EXECUTOR_LIVE_ENABLED=true`, blocks orders over `EXECUTOR_MAX_AMOUNT_USDC`, blocks prices over `EXECUTOR_MAX_PRICE`, checks the current CLOB buy price before sending, and submits `BUY` market orders through `@polymarket/clob-client-v2` using `FOK` or `FAK`.
+
+For direct EOA/API-key setups, leave `POLYMARKET_SIGNATURE_TYPE` and `POLYMARKET_FUNDER_ADDRESS` empty. For proxy/deposit-wallet setups, set the signature type and funder address that match the wallet configuration supported by the current Polymarket SDK. If you already have CLOB API credentials, set `CLOB_API_KEY`, `CLOB_SECRET`, and `CLOB_PASS_PHRASE`; otherwise the executor derives credentials from the private key at startup.
+
+Webhook request shape:
+```json
+{
+  "prediction_id": 123,
+  "round_id": 456,
+  "market_slug": "btc-updown-5m-1780502400",
+  "token_id": "1234567890",
+  "prediction": "UP",
+  "side": "BUY",
+  "order_type": "FOK",
+  "amount": 1,
+  "max_price": 0.4762,
+  "confidence": 0.67,
+  "round_start": "2026-06-04T12:00:00Z",
+  "round_end": "2026-06-04T12:05:00Z",
+  "reason": "rule=..."
+}
+```
+
+Expected webhook response:
+```json
+{
+  "status": "submitted",
+  "order_id": "0x...",
+  "fill_price": 0.47,
+  "filled_amount": 1
+}
+```
+
+Recommended rollout: run `dry_run` first, verify `Trade Executions`, then connect a webhook in a locked-down environment with tiny limits and a separate kill switch/cancel-all flow.
+
+For shadow analyzers, enable production permissions one strategy at a time in `Strategy Settings`:
+- `Shadow Paper Entries` controls whether a shadow records paper Polymarket entries.
+- `Shadow Live Trading Permissions` controls whether a shadow may pass through guarded execution.
+- `Trade Executions` shows `source=shadow`, `strategy_name`, and `experiment_id` for shadow attempts.
 
 ### 2) Frontend
 ```bash
@@ -139,6 +229,7 @@ Open:
 - Overview: current price, active round, quick KPIs, price/PnL charts
 - Rounds History: open/close and result by round
 - Predictions History: prediction, confidence, score, PnL, reason
+- Trade Executions: dry-run/live execution audit and rejection reasons
 - Analyzers Lab: per-round signals and factual results across all shadow analyzers
 - Analytics: summary KPIs + confidence bucket chart
 - Mistake Reviews: categorized failed predictions with notes

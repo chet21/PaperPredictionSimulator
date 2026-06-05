@@ -17,10 +17,11 @@ import (
 )
 
 type Server struct {
-	Store        *storage.Store
-	Hub          *Hub
-	StartBalance float64
-	MarketRef    MarketReferenceConfig
+	Store         *storage.Store
+	Hub           *Hub
+	StartBalance  float64
+	MarketRef     MarketReferenceConfig
+	ExecutionMode ExecutionModePolicy
 }
 
 type MarketReferenceConfig struct {
@@ -30,6 +31,11 @@ type MarketReferenceConfig struct {
 	PolymarketSlug   string
 }
 
+type ExecutionModePolicy struct {
+	WebhookAllowed    bool
+	WebhookConfigured bool
+}
+
 type MarketCurrentView struct {
 	Tick      *marketdata.PriceTick               `json:"tick,omitempty"`
 	Reference *marketdata.PolymarketRoundSnapshot `json:"reference,omitempty"`
@@ -37,8 +43,8 @@ type MarketCurrentView struct {
 	DeltaPct  *float64                            `json:"delta_pct,omitempty"`
 }
 
-func NewServer(store *storage.Store, hub *Hub, startBalance float64, marketRef MarketReferenceConfig) *Server {
-	return &Server{Store: store, Hub: hub, StartBalance: startBalance, MarketRef: marketRef}
+func NewServer(store *storage.Store, hub *Hub, startBalance float64, marketRef MarketReferenceConfig, executionMode ExecutionModePolicy) *Server {
+	return &Server{Store: store, Hub: hub, StartBalance: startBalance, MarketRef: marketRef, ExecutionMode: executionMode}
 }
 
 func (s *Server) Router() *gin.Engine {
@@ -50,6 +56,7 @@ func (s *Server) Router() *gin.Engine {
 	r.GET("/api/rounds/current", s.handleCurrentRound)
 	r.GET("/api/rounds", s.handleListRounds)
 	r.GET("/api/predictions", s.handleListPredictions)
+	r.GET("/api/trade-executions", s.handleListTradeExecutions)
 	r.GET("/api/analytics/summary", s.handleAnalyticsSummary)
 	r.GET("/api/analytics/diagnostics", s.handleAnalyticsDiagnostics)
 	r.GET("/api/analytics/experiments", s.handleListStrategyExperiments)
@@ -57,6 +64,8 @@ func (s *Server) Router() *gin.Engine {
 	r.GET("/api/reviews", s.handleListReviews)
 	r.GET("/api/strategy/config", s.handleGetStrategyConfig)
 	r.PUT("/api/strategy/config", s.handleUpdateStrategyConfig)
+	r.GET("/api/execution/settings", s.handleGetExecutionSettings)
+	r.PUT("/api/execution/settings", s.handleUpdateExecutionSettings)
 	r.POST("/api/simulator/reset", s.handleResetSimulator)
 	r.GET("/ws", s.handleWS)
 
@@ -123,6 +132,16 @@ func (s *Server) handleListRounds(c *gin.Context) {
 func (s *Server) handleListPredictions(c *gin.Context) {
 	limit := parseLimit(c.Query("limit"), 100)
 	items, err := s.Store.ListPredictions(c.Request.Context(), limit)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": items})
+}
+
+func (s *Server) handleListTradeExecutions(c *gin.Context) {
+	limit := parseLimit(c.Query("limit"), 100)
+	items, err := s.Store.ListTradeExecutions(c.Request.Context(), limit)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -245,6 +264,11 @@ func (s *Server) handleUpdateStrategyConfig(c *gin.Context) {
 		ShadowEntryHardVolGuard       *bool    `json:"shadow_entry_hard_vol_guard"`
 		ShadowEntryStateTransition    *bool    `json:"shadow_entry_state_transition"`
 		ShadowEntrySessionRouter      *bool    `json:"shadow_entry_session_router"`
+		ShadowTradeBaseline           *bool    `json:"shadow_trade_baseline"`
+		ShadowTradeAsymmetric         *bool    `json:"shadow_trade_asymmetric"`
+		ShadowTradeHardVolGuard       *bool    `json:"shadow_trade_hard_vol_guard"`
+		ShadowTradeStateTransition    *bool    `json:"shadow_trade_state_transition"`
+		ShadowTradeSessionRouter      *bool    `json:"shadow_trade_session_router"`
 	}
 
 	var req updateStrategyConfigRequest
@@ -314,6 +338,21 @@ func (s *Server) handleUpdateStrategyConfig(c *gin.Context) {
 	if req.ShadowEntrySessionRouter != nil {
 		next.ShadowEntrySessionRouter = *req.ShadowEntrySessionRouter
 	}
+	if req.ShadowTradeBaseline != nil {
+		next.ShadowTradeBaseline = *req.ShadowTradeBaseline
+	}
+	if req.ShadowTradeAsymmetric != nil {
+		next.ShadowTradeAsymmetric = *req.ShadowTradeAsymmetric
+	}
+	if req.ShadowTradeHardVolGuard != nil {
+		next.ShadowTradeHardVolGuard = *req.ShadowTradeHardVolGuard
+	}
+	if req.ShadowTradeStateTransition != nil {
+		next.ShadowTradeStateTransition = *req.ShadowTradeStateTransition
+	}
+	if req.ShadowTradeSessionRouter != nil {
+		next.ShadowTradeSessionRouter = *req.ShadowTradeSessionRouter
+	}
 
 	if next.MinConfidence < 0 || next.MinConfidence > 1 || next.VirtualAmount <= 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid strategy config: min_confidence/virtual_amount"})
@@ -357,6 +396,65 @@ func (s *Server) handleUpdateStrategyConfig(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": next})
+}
+
+func (s *Server) handleGetExecutionSettings(c *gin.Context) {
+	settings, err := s.Store.GetExecutionSettings(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": s.executionSettingsView(settings)})
+}
+
+func (s *Server) handleUpdateExecutionSettings(c *gin.Context) {
+	type updateExecutionSettingsRequest struct {
+		Mode string `json:"mode"`
+	}
+
+	var req updateExecutionSettingsRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if req.Mode != "disabled" && req.Mode != "dry_run" && req.Mode != "webhook" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "execution mode must be disabled, dry_run, or webhook"})
+		return
+	}
+	if req.Mode == "webhook" && !s.productionWebhookAvailable() {
+		c.JSON(http.StatusBadRequest, gin.H{"error": s.productionWebhookReason()})
+		return
+	}
+
+	settings, err := s.Store.UpdateExecutionSettings(c.Request.Context(), storage.ExecutionSettings{Mode: req.Mode})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": s.executionSettingsView(settings)})
+}
+
+func (s *Server) executionSettingsView(settings storage.ExecutionSettings) gin.H {
+	return gin.H{
+		"mode":                         settings.Mode,
+		"updated_at":                   settings.UpdatedAt,
+		"production_webhook_available": s.productionWebhookAvailable(),
+		"production_webhook_reason":    s.productionWebhookReason(),
+	}
+}
+
+func (s *Server) productionWebhookAvailable() bool {
+	return s.ExecutionMode.WebhookAllowed && s.ExecutionMode.WebhookConfigured
+}
+
+func (s *Server) productionWebhookReason() string {
+	if !s.ExecutionMode.WebhookAllowed {
+		return "production webhook mode is disabled; set LIVE_TRADING_DASHBOARD_WEBHOOK_ENABLED=true"
+	}
+	if !s.ExecutionMode.WebhookConfigured {
+		return "production webhook mode requires LIVE_TRADING_EXECUTOR_URL"
+	}
+	return ""
 }
 
 func (s *Server) handleResetSimulator(c *gin.Context) {

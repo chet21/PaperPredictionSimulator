@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import api from "../api/client";
 import { useWs } from "../hooks/useWs";
-import type { Direction, RoundResult, StrategyExperiment } from "../types";
+import type { Direction, RoundResult, StrategyExperiment, TradeExecution } from "../types";
 import { formatCoefficient } from "../utils/polymarketFormat";
 
 type StrategyKey = "baseline_abs2" | "asym_up2_down1" | "hard_vol_guard_up2_down1" | "state_transition_trap_v1" | "session_router_v1";
@@ -44,6 +44,7 @@ type PageSize = (typeof pageSizeOptions)[number];
 
 export default function AnalyzersLabPage() {
   const [items, setItems] = useState<StrategyExperiment[]>([]);
+  const [tradeExecutions, setTradeExecutions] = useState<TradeExecution[]>([]);
   const [virtualAmount, setVirtualAmount] = useState<number>(10);
   const [pageSize, setPageSize] = useState<PageSize>(50);
   const [page, setPage] = useState(0);
@@ -58,9 +59,14 @@ export default function AnalyzersLabPage() {
   });
 
   const load = useCallback(async () => {
-    const [experimentsRes, strategyConfigRes] = await Promise.all([api.getStrategyExperiments(pageSize + 1, page * pageSize, signalsOnly), api.getStrategyConfig()]);
+    const [experimentsRes, strategyConfigRes, executionsRes] = await Promise.all([
+      api.getStrategyExperiments(pageSize + 1, page * pageSize, signalsOnly),
+      api.getStrategyConfig(),
+      api.getTradeExecutions(300)
+    ]);
     const paged = trimExperimentsToRoundLimit(experimentsRes.data, pageSize);
     setItems(paged.items);
+    setTradeExecutions(executionsRes.data);
     setHasNextPage(paged.hasNext);
     setVirtualAmount(strategyConfigRes.data.virtual_amount);
     setWeights({
@@ -79,7 +85,13 @@ export default function AnalyzersLabPage() {
   useWs(
     useCallback(
       (evt) => {
-        if (evt.event === "round_started" || evt.event === "round_closed" || evt.event === "prediction_created" || evt.event === "analytics_updated") {
+        if (
+          evt.event === "round_started" ||
+          evt.event === "round_closed" ||
+          evt.event === "prediction_created" ||
+          evt.event === "analytics_updated" ||
+          evt.event === "trade_execution_created"
+        ) {
           void load();
         }
       },
@@ -145,6 +157,18 @@ export default function AnalyzersLabPage() {
   }, [items]);
 
   const crossCheckStats = useMemo(() => buildCrossCheckStats(rows), [rows]);
+  const executionsByExperiment = useMemo(() => {
+    const result = new Map<number, TradeExecution>();
+    for (const execution of tradeExecutions) {
+      if (execution.source !== "shadow" || typeof execution.experiment_id !== "number") {
+        continue;
+      }
+      if (!result.has(execution.experiment_id)) {
+        result.set(execution.experiment_id, execution);
+      }
+    }
+    return result;
+  }, [tradeExecutions]);
 
   return (
     <section className="rounded-xl border border-slate-700 bg-panel p-4">
@@ -282,11 +306,11 @@ export default function AnalyzersLabPage() {
                     <div>#{row.roundID}</div>
                     <div className="text-xs text-slate-500">{new Date(row.createdAt).toLocaleString()}</div>
                   </td>
-                  <td>{renderStrategyCell(row.byStrategy.baseline_abs2, virtualAmount)}</td>
-                  <td>{renderStrategyCell(row.byStrategy.asym_up2_down1, virtualAmount)}</td>
-                  <td>{renderStrategyCell(row.byStrategy.hard_vol_guard_up2_down1, virtualAmount)}</td>
-                  <td>{renderStrategyCell(row.byStrategy.state_transition_trap_v1, virtualAmount)}</td>
-                  <td>{renderStrategyCell(row.byStrategy.session_router_v1, virtualAmount)}</td>
+                  <td>{renderStrategyCell(row.byStrategy.baseline_abs2, virtualAmount, executionsByExperiment)}</td>
+                  <td>{renderStrategyCell(row.byStrategy.asym_up2_down1, virtualAmount, executionsByExperiment)}</td>
+                  <td>{renderStrategyCell(row.byStrategy.hard_vol_guard_up2_down1, virtualAmount, executionsByExperiment)}</td>
+                  <td>{renderStrategyCell(row.byStrategy.state_transition_trap_v1, virtualAmount, executionsByExperiment)}</td>
+                  <td>{renderStrategyCell(row.byStrategy.session_router_v1, virtualAmount, executionsByExperiment)}</td>
                   <td className={directionClass(emulatedDecision)}>{emulatedDecision}</td>
                   <td className={resultClass(row.actualResult)}>{row.actualResult || "OPEN"}</td>
                   <td className={pnlClass(emulatedPnl)}>{formatPnl(emulatedPnl)}</td>
@@ -458,12 +482,13 @@ function neighborKeysFor(key: StrategyKey): StrategyKey[] {
   return [strategyOrder[index - 1], strategyOrder[index + 1]].filter(Boolean) as StrategyKey[];
 }
 
-function renderStrategyCell(exp: StrategyExperiment | undefined, virtualAmount: number) {
+function renderStrategyCell(exp: StrategyExperiment | undefined, virtualAmount: number, executionsByExperiment: Map<number, TradeExecution>) {
   if (!exp) {
     return <span className="text-slate-500">-</span>;
   }
   const ownPnl = calculateEmulatedPnL(exp.prediction, exp.actual_result || "", virtualAmount);
   const ownResult = ownPnl === null ? "OPEN" : ownPnl > 0 ? "WIN" : ownPnl < 0 ? "LOSS" : "SKIP";
+  const liveExecution = executionsByExperiment.get(exp.id);
   return (
     <div>
       <div className={directionClass(exp.prediction)}>{exp.prediction}</div>
@@ -475,6 +500,13 @@ function renderStrategyCell(exp: StrategyExperiment | undefined, virtualAmount: 
       </div>
       {(exp.paper_fill_status === "filled" || exp.paper_fill_status === "waiting_target" || exp.paper_fill_status === "trailing_target") && (
         <div className="text-xs text-slate-500">coef: {formatCoefficient(exp.paper_effective_entry_price)}</div>
+      )}
+      {liveExecution && (
+        <div className="mt-1 border-t border-slate-800 pt-1 text-xs">
+          <span className="text-slate-500">live: </span>
+          <span className={liveStatusClass(liveExecution.status)}>{liveExecution.status.toUpperCase()}</span>
+          {liveExecution.error && <div className="max-w-40 truncate text-red-300" title={liveExecution.error}>{liveExecution.error}</div>}
+        </div>
       )}
     </div>
   );
@@ -525,6 +557,22 @@ function formatPnl(value: number | null): string {
     return "-";
   }
   return value > 0 ? `+${value.toFixed(2)}` : value.toFixed(2);
+}
+
+function liveStatusClass(status: string): string {
+  if (status === "submitted" || status === "filled") {
+    return "font-medium text-good";
+  }
+  if (status === "error") {
+    return "font-medium text-red-300";
+  }
+  if (status === "blocked") {
+    return "font-medium text-yellow-300";
+  }
+  if (status === "dry_run") {
+    return "font-medium text-cyan-300";
+  }
+  return "font-medium text-slate-300";
 }
 
 function formatPercent(wins: number, total: number): string {

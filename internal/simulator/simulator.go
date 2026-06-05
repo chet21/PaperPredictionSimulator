@@ -23,6 +23,7 @@ type Engine struct {
 	StartBalance    float64
 	AutoLearn       AutoLearnConfig
 	PaperPolymarket PaperPolymarketConfig
+	LiveTrading     LiveTradingConfig
 
 	lastAutoLearnResolvedCount int
 }
@@ -147,6 +148,7 @@ func (e *Engine) createPrediction(ctx context.Context, round *rounds.Round) {
 	})
 	if err == nil {
 		e.Broadcast("prediction_created", prediction)
+		e.executeLiveTrade(ctx, round, *prediction, paperEntry)
 	} else {
 		log.Printf("simulator: create prediction failed: %v", err)
 	}
@@ -154,7 +156,8 @@ func (e *Engine) createPrediction(ctx context.Context, round *rounds.Round) {
 	for _, rule := range strategy.ExperimentRules() {
 		experimentDecision := strategyEngine.DecideWithRule(round.StartTime, ticks, rule)
 		paperEntry := PaperPolymarketEntry{Status: "disabled", Reason: "shadow_entry_disabled"}
-		if strategy.ShadowEntryEnabled(cfg, rule.Name) {
+		shadowLiveEnabled := strategy.ShadowTradeEnabled(cfg, rule.Name)
+		if strategy.ShadowEntryEnabled(cfg, rule.Name) || shadowLiveEnabled {
 			paperEntry = CreatePaperPolymarketEntry(
 				ctx,
 				e.PaperPolymarket,
@@ -168,7 +171,7 @@ func (e *Engine) createPrediction(ctx context.Context, round *rounds.Round) {
 				0,
 			)
 		}
-		if _, err := e.Store.CreateStrategyExperiment(ctx, storage.StrategyExperiment{
+		experiment, err := e.Store.CreateStrategyExperiment(ctx, storage.StrategyExperiment{
 			RoundID:                  round.ID,
 			CreatedAt:                time.Now().UTC(),
 			StrategyName:             rule.Name,
@@ -185,8 +188,13 @@ func (e *Engine) createPrediction(ctx context.Context, round *rounds.Round) {
 			PaperShares:              paperEntry.Shares,
 			PaperCost:                paperEntry.Cost,
 			PaperReason:              paperEntry.Reason,
-		}); err != nil {
+		})
+		if err != nil {
 			log.Printf("simulator: create strategy experiment failed (%s): %v", rule.Name, err)
+			continue
+		}
+		if shadowLiveEnabled && prediction != nil {
+			e.executeShadowLiveTrade(ctx, round, *prediction, *experiment, paperEntry)
 		}
 	}
 }
@@ -231,6 +239,7 @@ func (e *Engine) fillPendingTargetEntries(ctx context.Context, round *rounds.Rou
 				log.Printf("simulator: fill pending prediction paper entry failed: %v", err)
 			} else {
 				e.Broadcast("prediction_created", entry)
+				e.executeLiveTrade(ctx, round, *prediction, entry)
 			}
 		}
 	}
@@ -259,6 +268,14 @@ func (e *Engine) fillPendingTargetEntries(ctx context.Context, round *rounds.Rou
 		if !shouldUpdatePendingPaperEntry(entry.Status) {
 			continue
 		}
+		updatedExperiment := experiment
+		updatedExperiment.PaperMarketSlug = entry.MarketSlug
+		updatedExperiment.PaperFillStatus = entry.Status
+		updatedExperiment.PaperEntryPrice = entry.EntryPrice
+		updatedExperiment.PaperEffectiveEntryPrice = entry.EffectivePrice
+		updatedExperiment.PaperShares = entry.Shares
+		updatedExperiment.PaperCost = entry.Cost
+		updatedExperiment.PaperReason = entry.Reason
 		if err := e.Store.UpdateStrategyExperimentPaperEntry(ctx, experiment.ID, storage.StrategyExperiment{
 			PaperMarketSlug:          entry.MarketSlug,
 			PaperFillStatus:          entry.Status,
@@ -271,6 +288,9 @@ func (e *Engine) fillPendingTargetEntries(ctx context.Context, round *rounds.Rou
 			log.Printf("simulator: fill pending experiment paper entry failed: %v", err)
 		} else {
 			e.Broadcast("analytics_updated", nil)
+			if strategy.ShadowTradeEnabled(cfg, experiment.StrategyName) && prediction != nil {
+				e.executeShadowLiveTrade(ctx, round, *prediction, updatedExperiment, entry)
+			}
 		}
 	}
 }

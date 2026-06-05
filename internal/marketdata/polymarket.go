@@ -48,6 +48,8 @@ type PolymarketRoundSnapshot struct {
 	ReferencePriceType    string    `json:"reference_price_type"`
 	UpPrice               *float64  `json:"up_price,omitempty"`
 	DownPrice             *float64  `json:"down_price,omitempty"`
+	UpTokenID             string    `json:"up_token_id,omitempty"`
+	DownTokenID           string    `json:"down_token_id,omitempty"`
 	MarketLastTradePrice  *float64  `json:"market_last_trade_price,omitempty"`
 	MarketResolutionBasis string    `json:"market_resolution_basis"`
 	Source                string    `json:"source"`
@@ -279,6 +281,7 @@ func FetchPolymarketRoundSnapshot(
 	}
 
 	outcomesUp, outcomesDown := parseOutcomePair(payload.Markets)
+	upTokenID, downTokenID := parseOutcomeTokenPair(payload.Markets)
 	source := "polymarket_gamma"
 	if clobUp, clobDown := fetchCLOBBestAskPair(ctx, client, payload.Markets); clobUp != nil || clobDown != nil {
 		if clobUp != nil {
@@ -333,6 +336,8 @@ func FetchPolymarketRoundSnapshot(
 		ReferencePriceType:    referenceType,
 		UpPrice:               outcomesUp,
 		DownPrice:             outcomesDown,
+		UpTokenID:             upTokenID,
+		DownTokenID:           downTokenID,
 		MarketLastTradePrice:  lastTrade,
 		MarketResolutionBasis: "polymarket_chainlink_stream",
 		Source:                source,
@@ -439,6 +444,39 @@ func fetchCLOBBestAskPair(ctx context.Context, client *http.Client, markets []st
 		if strings.EqualFold(strings.TrimSpace(outcome), "down") {
 			down = price
 		}
+	}
+	return up, down
+}
+
+func parseOutcomeTokenPair(markets []struct {
+	Slug           string  `json:"slug"`
+	StartDate      string  `json:"startDate"`
+	EndDate        string  `json:"endDate"`
+	EventStartTime string  `json:"eventStartTime"`
+	Outcomes       string  `json:"outcomes"`
+	OutcomePrices  string  `json:"outcomePrices"`
+	CLOBTokenIDs   string  `json:"clobTokenIds"`
+	LastTradePrice float64 `json:"lastTradePrice"`
+}) (up string, down string) {
+	if len(markets) == 0 {
+		return "", ""
+	}
+	outcomes, tokenIDs, ok := parseOutcomeStrings(markets[0].Outcomes, markets[0].CLOBTokenIDs)
+	if !ok {
+		return "", ""
+	}
+	for i, outcome := range outcomes {
+		tokenID := strings.TrimSpace(tokenIDs[i])
+		if strings.EqualFold(strings.TrimSpace(outcome), "up") {
+			up = tokenID
+		}
+		if strings.EqualFold(strings.TrimSpace(outcome), "down") {
+			down = tokenID
+		}
+	}
+	if up == "" && down == "" && len(tokenIDs) >= 2 {
+		up = strings.TrimSpace(tokenIDs[0])
+		down = strings.TrimSpace(tokenIDs[1])
 	}
 	return up, down
 }

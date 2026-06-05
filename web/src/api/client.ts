@@ -1,4 +1,4 @@
-import type { AnalyticsDiagnostics, AnalyticsSummary, AutoLearnEvent, MarketCurrent, MistakeReview, Prediction, Round, StrategyConfig, StrategyExperiment } from "../types";
+import type { AnalyticsDiagnostics, AnalyticsSummary, AutoLearnEvent, ExecutionMode, ExecutionSettings, MarketCurrent, MistakeReview, Prediction, Round, StrategyConfig, StrategyExperiment, TradeExecution } from "../types";
 
 const api = {
   async getHealth() {
@@ -15,6 +15,9 @@ const api = {
   },
   async getPredictions(limit = 100) {
     return request<{ data: Prediction[] }>(`/api/predictions?limit=${limit}`);
+  },
+  async getTradeExecutions(limit = 100) {
+    return request<{ data: TradeExecution[] }>(`/api/trade-executions?limit=${limit}`);
   },
   async getAnalyticsSummary() {
     return request<{ data: AnalyticsSummary }>("/api/analytics/summary");
@@ -40,6 +43,16 @@ const api = {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(config)
+    });
+  },
+  async getExecutionSettings() {
+    return request<{ data: ExecutionSettings }>("/api/execution/settings");
+  },
+  async updateExecutionSettings(mode: ExecutionMode) {
+    return request<{ data: ExecutionSettings }>("/api/execution/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode })
     });
   },
   async resetSimulator() {

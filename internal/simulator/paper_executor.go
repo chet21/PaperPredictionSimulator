@@ -25,6 +25,8 @@ type PaperPolymarketConfig struct {
 type PaperPolymarketEntry struct {
 	Status         string
 	MarketSlug     string
+	UpTokenID      string
+	DownTokenID    string
 	EntryPrice     *float64
 	EffectivePrice *float64
 	Shares         *float64
@@ -70,19 +72,35 @@ func CreatePaperPolymarketEntry(
 		entryPrice = snapshot.DownPrice
 	}
 	if entryPrice == nil || *entryPrice <= 0 || *entryPrice >= 1 {
-		return PaperPolymarketEntry{Status: "no_fill", MarketSlug: snapshot.RoundSlug, Reason: "missing_or_invalid_outcome_price"}
+		return PaperPolymarketEntry{
+			Status:      "no_fill",
+			MarketSlug:  snapshot.RoundSlug,
+			UpTokenID:   snapshot.UpTokenID,
+			DownTokenID: snapshot.DownTokenID,
+			Reason:      "missing_or_invalid_outcome_price",
+		}
 	}
 
 	effectivePrice := clampFloat(*entryPrice*(1+cfg.SlippageBps/10000), 0.01, 0.99)
 	currentCoefficient := coefficientFromPrice(effectivePrice)
 	if waitForTargetCoefficient {
 		if targetCoefficient <= 1 {
-			return PaperPolymarketEntry{Status: "no_fill", MarketSlug: snapshot.RoundSlug, EntryPrice: entryPrice, EffectivePrice: &effectivePrice, Reason: "invalid_target_coefficient"}
+			return PaperPolymarketEntry{
+				Status:         "no_fill",
+				MarketSlug:     snapshot.RoundSlug,
+				UpTokenID:      snapshot.UpTokenID,
+				DownTokenID:    snapshot.DownTokenID,
+				EntryPrice:     entryPrice,
+				EffectivePrice: &effectivePrice,
+				Reason:         "invalid_target_coefficient",
+			}
 		}
 		if currentCoefficient < targetCoefficient {
 			return PaperPolymarketEntry{
 				Status:         "waiting_target",
 				MarketSlug:     snapshot.RoundSlug,
+				UpTokenID:      snapshot.UpTokenID,
+				DownTokenID:    snapshot.DownTokenID,
 				EntryPrice:     entryPrice,
 				EffectivePrice: &effectivePrice,
 				Reason: fmt.Sprintf(
@@ -104,7 +122,7 @@ func CreatePaperPolymarketEntry(
 			}
 			entryTriggerCoefficient := bestCoefficient * (1 - trailingReversalPct/100)
 			if previousBestCoefficient > 0 && currentCoefficient <= entryTriggerCoefficient {
-				return createFilledPaperEntry(cfg, snapshot.RoundSlug, entryPrice, effectivePrice, virtualAmount, fmt.Sprintf(
+				return createFilledPaperEntry(cfg, snapshot.RoundSlug, snapshot.UpTokenID, snapshot.DownTokenID, entryPrice, effectivePrice, virtualAmount, fmt.Sprintf(
 					"paper_only; trailing_fill; price_source=%s; slippage_bps=%.2f; fee_bps=%.2f; target_coefficient=%.2f; best_coefficient=%.2f; current_coefficient=%.2f; reversal_pct=%.2f; entry_coefficient=%.2f",
 					snapshot.Source,
 					cfg.SlippageBps,
@@ -119,6 +137,8 @@ func CreatePaperPolymarketEntry(
 			return PaperPolymarketEntry{
 				Status:         "trailing_target",
 				MarketSlug:     snapshot.RoundSlug,
+				UpTokenID:      snapshot.UpTokenID,
+				DownTokenID:    snapshot.DownTokenID,
 				EntryPrice:     entryPrice,
 				EffectivePrice: &effectivePrice,
 				Reason: fmt.Sprintf(
@@ -133,7 +153,7 @@ func CreatePaperPolymarketEntry(
 			}
 		}
 	}
-	return createFilledPaperEntry(cfg, snapshot.RoundSlug, entryPrice, effectivePrice, virtualAmount, fmt.Sprintf(
+	return createFilledPaperEntry(cfg, snapshot.RoundSlug, snapshot.UpTokenID, snapshot.DownTokenID, entryPrice, effectivePrice, virtualAmount, fmt.Sprintf(
 		"paper_only; price_source=%s; slippage_bps=%.2f; fee_bps=%.2f; entry_coefficient=%.2f",
 		snapshot.Source,
 		cfg.SlippageBps,
@@ -142,11 +162,11 @@ func CreatePaperPolymarketEntry(
 	))
 }
 
-func createFilledPaperEntry(cfg PaperPolymarketConfig, marketSlug string, entryPrice *float64, effectivePrice float64, virtualAmount float64, reason string) PaperPolymarketEntry {
+func createFilledPaperEntry(cfg PaperPolymarketConfig, marketSlug string, upTokenID string, downTokenID string, entryPrice *float64, effectivePrice float64, virtualAmount float64, reason string) PaperPolymarketEntry {
 	fee := virtualAmount * cfg.FeeBps / 10000
 	netSpend := virtualAmount - fee
 	if netSpend <= 0 {
-		return PaperPolymarketEntry{Status: "no_fill", MarketSlug: marketSlug, Reason: "fee_exceeds_virtual_amount"}
+		return PaperPolymarketEntry{Status: "no_fill", MarketSlug: marketSlug, UpTokenID: upTokenID, DownTokenID: downTokenID, Reason: "fee_exceeds_virtual_amount"}
 	}
 	shares := netSpend / effectivePrice
 	cost := virtualAmount
@@ -154,6 +174,8 @@ func createFilledPaperEntry(cfg PaperPolymarketConfig, marketSlug string, entryP
 	return PaperPolymarketEntry{
 		Status:         "filled",
 		MarketSlug:     marketSlug,
+		UpTokenID:      upTokenID,
+		DownTokenID:    downTokenID,
 		EntryPrice:     entryPrice,
 		EffectivePrice: &effectivePrice,
 		Shares:         &shares,

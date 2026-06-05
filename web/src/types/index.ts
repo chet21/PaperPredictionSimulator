@@ -68,6 +68,39 @@ export interface Prediction {
   paper_reason?: string;
 }
 
+export interface TradeExecution {
+  id: number;
+  prediction_id: number;
+  experiment_id?: number | null;
+  round_id: number;
+  created_at: string;
+  source: string;
+  strategy_name: string;
+  mode: string;
+  status: string;
+  market_slug?: string;
+  token_id?: string;
+  prediction: Direction;
+  side: string;
+  order_type: string;
+  amount: number;
+  max_price?: number | null;
+  confidence: number;
+  reason: string;
+  request_json?: string;
+  response_json?: string;
+  error?: string;
+}
+
+export type ExecutionMode = "disabled" | "dry_run" | "webhook";
+
+export interface ExecutionSettings {
+  mode: ExecutionMode;
+  updated_at: string;
+  production_webhook_available: boolean;
+  production_webhook_reason: string;
+}
+
 export interface MistakeReview {
   id: number;
   prediction_id: number;
@@ -96,6 +129,11 @@ export interface StrategyConfig {
   shadow_entry_hard_vol_guard: boolean;
   shadow_entry_state_transition: boolean;
   shadow_entry_session_router: boolean;
+  shadow_trade_baseline: boolean;
+  shadow_trade_asymmetric: boolean;
+  shadow_trade_hard_vol_guard: boolean;
+  shadow_trade_state_transition: boolean;
+  shadow_trade_session_router: boolean;
 }
 
 export interface AutoLearnEvent {

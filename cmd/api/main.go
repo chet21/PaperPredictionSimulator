@@ -59,6 +59,18 @@ func main() {
 			SlippageBps: cfg.PaperPolymarketSlippageBps,
 			FeeBps:      cfg.PaperPolymarketFeeBps,
 		},
+		LiveTrading: simulator.LiveTradingConfig{
+			Enabled:         cfg.LiveTradingEnabled,
+			Mode:            cfg.LiveTradingMode,
+			ExecutorURL:     cfg.LiveTradingExecutorURL,
+			ExecutorSecret:  cfg.LiveTradingExecutorSecret,
+			OrderType:       cfg.LiveTradingOrderType,
+			MinConfidence:   cfg.LiveTradingMinConfidence,
+			MaxAmount:       cfg.LiveTradingMaxAmount,
+			MaxPrice:        cfg.LiveTradingMaxPrice,
+			MinRoundSeconds: cfg.LiveTradingMinRoundSeconds,
+			Timeout:         time.Duration(cfg.LiveTradingTimeoutSeconds) * time.Second,
+		},
 		AutoLearn: simulator.AutoLearnConfig{
 			Enabled:            cfg.AutoLearnEnabled,
 			Window:             cfg.AutoLearnWindow,
@@ -80,6 +92,9 @@ func main() {
 		PolymarketURL:    cfg.PolymarketBaseURL,
 		PolymarketSeries: cfg.PolymarketSeriesSlug,
 		PolymarketSlug:   cfg.PolymarketSlugPattern,
+	}, api.ExecutionModePolicy{
+		WebhookAllowed:    cfg.LiveTradingDashboardWebhook,
+		WebhookConfigured: strings.TrimSpace(cfg.LiveTradingExecutorURL) != "",
 	})
 	router := server.Router()
 
