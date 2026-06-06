@@ -17,6 +17,23 @@ type ProxyConfig struct {
 	NoProxy       string
 }
 
+func NewDirect(timeout time.Duration) *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: transport,
+	}
+}
+
+func NewHTTPSProxy(timeout time.Duration, httpsProxyURL, httpProxyURL, noProxy string) *http.Client {
+	return New(timeout, ProxyConfig{
+		HTTPSProxyURL: strings.TrimSpace(httpsProxyURL),
+		HTTPProxyURL:  strings.TrimSpace(httpProxyURL),
+		NoProxy:       strings.TrimSpace(noProxy),
+	})
+}
+
 func New(timeout time.Duration, cfg ProxyConfig) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = proxyFunc(cfg)

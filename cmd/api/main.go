@@ -20,8 +20,28 @@ import (
 
 func main() {
 	cfg := config.Load()
-	proxyCfg := httpclient.ProxyConfigFromApp(cfg.HTTPProxyURL, cfg.HTTPSProxyURL, cfg.NoProxy)
-	outboundClient := httpclient.New(8*time.Second, proxyCfg)
+	directClient := httpclient.NewDirect(8 * time.Second)
+
+	proxyPool := httpclient.ParseProxyList(cfg.HTTPSProxyURL, cfg.HTTPSProxies)
+	selectedProxy := strings.TrimSpace(cfg.HTTPSProxyURL)
+	if len(proxyPool) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		picked, err := httpclient.SelectWorkingHTTPSProxy(ctx, proxyPool, cfg.ProxyPreferCountry, cfg.NoProxy)
+		cancel()
+		if err != nil {
+			log.Printf("polymarket proxy probe failed, using configured HTTPS_PROXY: %v", err)
+		} else if picked != "" {
+			selectedProxy = picked
+			log.Printf("polymarket outbound requests will use proxy %s", selectedProxy)
+		}
+	}
+
+	polymarketClient := httpclient.NewHTTPSProxy(
+		8*time.Second,
+		selectedProxy,
+		cfg.HTTPProxyURL,
+		cfg.NoProxy,
+	)
 
 	store, err := storage.New(cfg.DatabasePath)
 	if err != nil {
@@ -40,12 +60,12 @@ func main() {
 	case "simulated":
 		provider = marketdata.SimulatedProvider{Interval: time.Duration(cfg.TickInterval) * time.Second, StartAt: 60000}
 	case "binance":
-		provider = buildBinanceProvider(cfg, false, outboundClient)
+		provider = buildBinanceProvider(cfg, false, directClient, polymarketClient)
 	case "polymarket":
-		provider = buildBinanceProvider(cfg, true, outboundClient)
+		provider = buildBinanceProvider(cfg, true, directClient, polymarketClient)
 	default:
 		if cfg.UseBinance {
-			provider = buildBinanceProvider(cfg, cfg.PolymarketRoundSync, outboundClient)
+			provider = buildBinanceProvider(cfg, cfg.PolymarketRoundSync, directClient, polymarketClient)
 		} else {
 			provider = marketdata.SimulatedProvider{Interval: time.Duration(cfg.TickInterval) * time.Second, StartAt: 60000}
 		}
@@ -63,7 +83,7 @@ func main() {
 			SlugPattern: cfg.PolymarketSlugPattern,
 			SlippageBps: cfg.PaperPolymarketSlippageBps,
 			FeeBps:      cfg.PaperPolymarketFeeBps,
-			Client:      outboundClient,
+			Client:      polymarketClient,
 		},
 		LiveTrading: simulator.LiveTradingConfig{
 			Enabled:         cfg.LiveTradingEnabled,
@@ -76,7 +96,7 @@ func main() {
 			MaxPrice:        cfg.LiveTradingMaxPrice,
 			MinRoundSeconds: cfg.LiveTradingMinRoundSeconds,
 			Timeout:         time.Duration(cfg.LiveTradingTimeoutSeconds) * time.Second,
-			Client:          outboundClient,
+			Client:          directClient,
 		},
 		AutoLearn: simulator.AutoLearnConfig{
 			Enabled:            cfg.AutoLearnEnabled,
@@ -99,7 +119,7 @@ func main() {
 		PolymarketURL:    cfg.PolymarketBaseURL,
 		PolymarketSeries: cfg.PolymarketSeriesSlug,
 		PolymarketSlug:   cfg.PolymarketSlugPattern,
-		Client:           outboundClient,
+		Client:           polymarketClient,
 	}, api.ExecutionModePolicy{
 		WebhookAllowed:    cfg.LiveTradingDashboardWebhook,
 		WebhookConfigured: strings.TrimSpace(cfg.LiveTradingExecutorURL) != "",
@@ -112,12 +132,12 @@ func main() {
 	}
 }
 
-func buildBinanceProvider(cfg config.AppConfig, forcePolymarketRounds bool, client *http.Client) marketdata.Provider {
+func buildBinanceProvider(cfg config.AppConfig, forcePolymarketRounds bool, binanceClient, polymarketClient *http.Client) marketdata.Provider {
 	usePolymarketRounds := forcePolymarketRounds || cfg.PolymarketRoundSync
 
 	provider := marketdata.BinanceProvider{
 		Interval: time.Duration(cfg.TickInterval) * time.Second,
-		Client:   client,
+		Client:   binanceClient,
 	}
 	if usePolymarketRounds {
 		provider.SourceLabel = "binance_polymarket_rounds"
@@ -125,7 +145,7 @@ func buildBinanceProvider(cfg config.AppConfig, forcePolymarketRounds bool, clie
 			BaseURL:     cfg.PolymarketBaseURL,
 			SeriesSlug:  cfg.PolymarketSeriesSlug,
 			SlugPattern: cfg.PolymarketSlugPattern,
-			Client:      client,
+			Client:      polymarketClient,
 		}
 	}
 	return provider

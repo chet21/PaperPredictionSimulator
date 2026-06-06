@@ -129,11 +129,13 @@ export interface StrategyConfig {
   shadow_entry_hard_vol_guard: boolean;
   shadow_entry_state_transition: boolean;
   shadow_entry_session_router: boolean;
+  shadow_entry_precision_ensemble: boolean;
   shadow_trade_baseline: boolean;
   shadow_trade_asymmetric: boolean;
   shadow_trade_hard_vol_guard: boolean;
   shadow_trade_state_transition: boolean;
   shadow_trade_session_router: boolean;
+  shadow_trade_precision_ensemble: boolean;
 }
 
 export interface AutoLearnEvent {

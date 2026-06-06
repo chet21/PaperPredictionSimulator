@@ -8,6 +8,11 @@
   },
   "dependencies": {
     "@polymarket/clob-client-v2": "^1.0.6",
+    "axios": "^1.12.2",
+    "dotenv": "^16.6.1",
+    "https-proxy-agent": "^7.0.6",
+    "socks-proxy-agent": "^8.0.5",
+    "undici": "^7.27.2",
     "viem": "^2.31.0"
   },
   "overrides": {

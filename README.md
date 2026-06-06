@@ -149,7 +149,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod-trading.yml up --bui
 
 The `polymarket-executor` service is the only service that receives `POLYMARKET_PRIVATE_KEY`. It checks `X-Executor-Secret`, requires `EXECUTOR_LIVE_ENABLED=true`, blocks orders over `EXECUTOR_MAX_AMOUNT_USDC`, blocks prices over `EXECUTOR_MAX_PRICE`, checks the current CLOB buy price before sending, and submits `BUY` market orders through `@polymarket/clob-client-v2` using `FOK` or `FAK`.
 
-For direct EOA/API-key setups, leave `POLYMARKET_SIGNATURE_TYPE` and `POLYMARKET_FUNDER_ADDRESS` empty. For proxy/deposit-wallet setups, set the signature type and funder address that match the wallet configuration supported by the current Polymarket SDK. If you already have CLOB API credentials, set `CLOB_API_KEY`, `CLOB_SECRET`, and `CLOB_PASS_PHRASE`; otherwise the executor derives credentials from the private key at startup.
+For direct EOA/API-key setups, leave `POLYMARKET_SIGNATURE_TYPE` and `POLYMARKET_FUNDER_ADDRESS` empty. For deposit-wallet or smart-wallet setups, set the signature type and funder address that match the wallet configuration supported by the current Polymarket SDK. If you already have CLOB API credentials, set `CLOB_API_KEY`, `CLOB_SECRET`, and `CLOB_PASS_PHRASE`; otherwise the executor derives credentials from the private key at startup.
 
 Webhook request shape:
 ```json

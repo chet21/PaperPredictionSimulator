@@ -26,7 +26,7 @@ func TestConfiguredProxySmoke(t *testing.T) {
 	)
 	client := New(12*time.Second, cfg)
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://gamma-api.polymarket.com/events?limit=1", nil)
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestConfiguredProxySmoke(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read body: %v", err)
 	}
-	if !strings.Contains(string(body), "BTCUSDT") {
+	if !strings.Contains(string(body), `"id"`) {
 		t.Fatalf("unexpected body: %s", string(body))
 	}
 }

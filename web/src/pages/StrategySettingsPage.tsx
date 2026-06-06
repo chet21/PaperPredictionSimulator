@@ -7,21 +7,24 @@ type ShadowEntryKey = keyof Pick<StrategyConfig,
   | "shadow_entry_asymmetric"
   | "shadow_entry_hard_vol_guard"
   | "shadow_entry_state_transition"
-  | "shadow_entry_session_router">;
+  | "shadow_entry_session_router"
+  | "shadow_entry_precision_ensemble">;
 
 type ShadowTradeKey = keyof Pick<StrategyConfig,
   | "shadow_trade_baseline"
   | "shadow_trade_asymmetric"
   | "shadow_trade_hard_vol_guard"
   | "shadow_trade_state_transition"
-  | "shadow_trade_session_router">;
+  | "shadow_trade_session_router"
+  | "shadow_trade_precision_ensemble">;
 
 const shadowEntryOptions: Array<{ entryKey: ShadowEntryKey; tradeKey: ShadowTradeKey; label: string; description: string }> = [
   { entryKey: "shadow_entry_baseline", tradeKey: "shadow_trade_baseline", label: "baseline_abs2", description: "Classic absolute momentum threshold." },
   { entryKey: "shadow_entry_asymmetric", tradeKey: "shadow_trade_asymmetric", label: "asym_up2_down1", description: "Asymmetric UP/DOWN trigger." },
   { entryKey: "shadow_entry_hard_vol_guard", tradeKey: "shadow_trade_hard_vol_guard", label: "hard_vol_guard_up2_down1", description: "Momentum with hard volatility skip." },
   { entryKey: "shadow_entry_state_transition", tradeKey: "shadow_trade_state_transition", label: "state_transition_trap_v1", description: "State transition / Markov-style analyzer." },
-  { entryKey: "shadow_entry_session_router", tradeKey: "shadow_trade_session_router", label: "session_router_v1", description: "Routes by time/session and market texture." }
+  { entryKey: "shadow_entry_session_router", tradeKey: "shadow_trade_session_router", label: "session_router_v1", description: "Routes by time/session and market texture." },
+  { entryKey: "shadow_entry_precision_ensemble", tradeKey: "shadow_trade_precision_ensemble", label: "precision_ensemble_v1", description: "Conservative ensemble built from recent failure/confirmation patterns." }
 ];
 
 export default function StrategySettingsPage() {
@@ -71,11 +74,13 @@ export default function StrategySettingsPage() {
       shadow_entry_hard_vol_guard: config?.shadow_entry_hard_vol_guard ?? false,
       shadow_entry_state_transition: config?.shadow_entry_state_transition ?? false,
       shadow_entry_session_router: config?.shadow_entry_session_router ?? false,
+      shadow_entry_precision_ensemble: config?.shadow_entry_precision_ensemble ?? false,
       shadow_trade_baseline: config?.shadow_trade_baseline ?? false,
       shadow_trade_asymmetric: config?.shadow_trade_asymmetric ?? false,
       shadow_trade_hard_vol_guard: config?.shadow_trade_hard_vol_guard ?? false,
       shadow_trade_state_transition: config?.shadow_trade_state_transition ?? false,
-      shadow_trade_session_router: config?.shadow_trade_session_router ?? false
+      shadow_trade_session_router: config?.shadow_trade_session_router ?? false,
+      shadow_trade_precision_ensemble: config?.shadow_trade_precision_ensemble ?? false
       }),
       api.updateExecutionSettings(executionMode)
     ]);

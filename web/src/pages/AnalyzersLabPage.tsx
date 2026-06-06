@@ -4,7 +4,13 @@ import { useWs } from "../hooks/useWs";
 import type { Direction, RoundResult, StrategyExperiment, TradeExecution } from "../types";
 import { formatCoefficient } from "../utils/polymarketFormat";
 
-type StrategyKey = "baseline_abs2" | "asym_up2_down1" | "hard_vol_guard_up2_down1" | "state_transition_trap_v1" | "session_router_v1";
+type StrategyKey =
+  | "baseline_abs2"
+  | "asym_up2_down1"
+  | "hard_vol_guard_up2_down1"
+  | "state_transition_trap_v1"
+  | "session_router_v1"
+  | "precision_ensemble_v1";
 
 interface ShadowWeights {
   baseline_abs2: number;
@@ -12,6 +18,7 @@ interface ShadowWeights {
   hard_vol_guard_up2_down1: number;
   state_transition_trap_v1: number;
   session_router_v1: number;
+  precision_ensemble_v1: number;
 }
 
 interface RoundRow {
@@ -38,7 +45,15 @@ interface CrossCheckStats {
   soloWins: number;
 }
 
-const strategyOrder: StrategyKey[] = ["baseline_abs2", "asym_up2_down1", "hard_vol_guard_up2_down1", "state_transition_trap_v1", "session_router_v1"];
+const strategyOrder: StrategyKey[] = [
+  "baseline_abs2",
+  "asym_up2_down1",
+  "hard_vol_guard_up2_down1",
+  "state_transition_trap_v1",
+  "session_router_v1",
+  "precision_ensemble_v1"
+];
+const emulatedStrategyOrder: StrategyKey[] = strategyOrder.filter((key) => key !== "precision_ensemble_v1");
 const pageSizeOptions = [50, 100, 500] as const;
 type PageSize = (typeof pageSizeOptions)[number];
 
@@ -55,7 +70,8 @@ export default function AnalyzersLabPage() {
     asym_up2_down1: 1,
     hard_vol_guard_up2_down1: 1,
     state_transition_trap_v1: 1,
-    session_router_v1: 1
+    session_router_v1: 1,
+    precision_ensemble_v1: 1
   });
 
   const load = useCallback(async () => {
@@ -74,7 +90,8 @@ export default function AnalyzersLabPage() {
       asym_up2_down1: strategyConfigRes.data.shadow_weight_asymmetric,
       hard_vol_guard_up2_down1: strategyConfigRes.data.shadow_weight_hard_vol_guard,
       state_transition_trap_v1: strategyConfigRes.data.shadow_weight_state_transition,
-      session_router_v1: 1
+      session_router_v1: 1,
+      precision_ensemble_v1: 1
     });
   }, [page, pageSize, signalsOnly]);
 
@@ -128,7 +145,8 @@ export default function AnalyzersLabPage() {
       asym_up2_down1: { trades: 0, wins: 0, losses: 0, pnl: 0, paperEntries: 0, paperPnl: 0 },
       hard_vol_guard_up2_down1: { trades: 0, wins: 0, losses: 0, pnl: 0, paperEntries: 0, paperPnl: 0 },
       state_transition_trap_v1: { trades: 0, wins: 0, losses: 0, pnl: 0, paperEntries: 0, paperPnl: 0 },
-      session_router_v1: { trades: 0, wins: 0, losses: 0, pnl: 0, paperEntries: 0, paperPnl: 0 }
+      session_router_v1: { trades: 0, wins: 0, losses: 0, pnl: 0, paperEntries: 0, paperPnl: 0 },
+      precision_ensemble_v1: { trades: 0, wins: 0, losses: 0, pnl: 0, paperEntries: 0, paperPnl: 0 }
     };
 
     for (const item of items) {
@@ -173,9 +191,9 @@ export default function AnalyzersLabPage() {
   return (
     <section className="rounded-xl border border-slate-700 bg-panel p-4">
       <h2 className="mb-2 text-lg font-medium">Analyzers Lab</h2>
-      <p className="mb-4 text-sm text-slate-300">Four analyzer signals per round + emulated ensemble decision + factual round result.</p>
+      <p className="mb-4 text-sm text-slate-300">Analyzer signals per round + emulated ensemble decision + factual round result.</p>
 
-      <div className="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+      <div className="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-6">
         {strategyOrder.map((key) => {
           const stats = strategySummary[key];
           const winRate = stats.trades > 0 ? (stats.wins / stats.trades) * 100 : 0;
@@ -199,7 +217,7 @@ export default function AnalyzersLabPage() {
         <p className="mb-3 text-xs text-slate-500">
           Visible page only. Compares each shadow against itself, peer majority, and neighboring shadows on the same rounds.
         </p>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6">
           {crossCheckStats.map((stats) => (
             <div key={stats.key} className="rounded-md border border-slate-800 bg-slate-900/60 p-3 text-xs">
               <div className="mb-1 text-sm font-medium text-slate-200">{stats.key}</div>
@@ -290,6 +308,7 @@ export default function AnalyzersLabPage() {
               <th>Hard Vol Guard</th>
               <th>State Transition Trap</th>
               <th>Session Router</th>
+              <th>Precision Ensemble</th>
               <th>Emulated Decision</th>
               <th>Result (Fact)</th>
               <th>Emulated PnL</th>
@@ -311,6 +330,7 @@ export default function AnalyzersLabPage() {
                   <td>{renderStrategyCell(row.byStrategy.hard_vol_guard_up2_down1, virtualAmount, executionsByExperiment)}</td>
                   <td>{renderStrategyCell(row.byStrategy.state_transition_trap_v1, virtualAmount, executionsByExperiment)}</td>
                   <td>{renderStrategyCell(row.byStrategy.session_router_v1, virtualAmount, executionsByExperiment)}</td>
+                  <td>{renderStrategyCell(row.byStrategy.precision_ensemble_v1, virtualAmount, executionsByExperiment)}</td>
                   <td className={directionClass(emulatedDecision)}>{emulatedDecision}</td>
                   <td className={resultClass(row.actualResult)}>{row.actualResult || "OPEN"}</td>
                   <td className={pnlClass(emulatedPnl)}>{formatPnl(emulatedPnl)}</td>
@@ -330,7 +350,8 @@ function isStrategyKey(value: string): value is StrategyKey {
     value === "asym_up2_down1" ||
     value === "hard_vol_guard_up2_down1" ||
     value === "state_transition_trap_v1" ||
-    value === "session_router_v1"
+    value === "session_router_v1" ||
+    value === "precision_ensemble_v1"
   );
 }
 
@@ -361,7 +382,8 @@ function buildCrossCheckStats(rows: RoundRow[]): CrossCheckStats[] {
     asym_up2_down1: emptyCrossCheckStats("asym_up2_down1"),
     hard_vol_guard_up2_down1: emptyCrossCheckStats("hard_vol_guard_up2_down1"),
     state_transition_trap_v1: emptyCrossCheckStats("state_transition_trap_v1"),
-    session_router_v1: emptyCrossCheckStats("session_router_v1")
+    session_router_v1: emptyCrossCheckStats("session_router_v1"),
+    precision_ensemble_v1: emptyCrossCheckStats("precision_ensemble_v1")
   };
 
   for (const row of rows) {
@@ -514,7 +536,7 @@ function renderStrategyCell(exp: StrategyExperiment | undefined, virtualAmount: 
 
 function deriveEmulatedDecision(byStrategy: Partial<Record<StrategyKey, StrategyExperiment>>, weights: ShadowWeights): Direction {
   let weightedScore = 0;
-  for (const key of strategyOrder) {
+  for (const key of emulatedStrategyOrder) {
     const prediction = byStrategy[key]?.prediction;
     if (!prediction) {
       continue;

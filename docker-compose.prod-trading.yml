@@ -6,12 +6,7 @@ services:
       LIVE_TRADING_EXECUTOR_URL: http://polymarket-executor:8787/orders
       LIVE_TRADING_EXECUTOR_SECRET: ${LIVE_TRADING_EXECUTOR_SECRET:-}
       LIVE_TRADING_DASHBOARD_WEBHOOK_ENABLED: "true"
-      HTTP_PROXY: ""
-      HTTPS_PROXY: ""
-      NO_PROXY: "localhost,127.0.0.1,api,polymarket-executor"
-      http_proxy: ""
-      https_proxy: ""
-      no_proxy: "localhost,127.0.0.1,api,polymarket-executor"
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,api,polymarket-executor}
     depends_on:
       - polymarket-executor
 
@@ -28,6 +23,7 @@ services:
       EXECUTOR_MAX_AMOUNT_USDC: ${EXECUTOR_MAX_AMOUNT_USDC:-1}
       EXECUTOR_MAX_PRICE: ${EXECUTOR_MAX_PRICE:-0.99}
       EXECUTOR_MIN_ROUND_SECONDS: ${EXECUTOR_MIN_ROUND_SECONDS:-30}
+      EXECUTOR_OUTBOUND_FETCH_TIMEOUT_MS: ${EXECUTOR_OUTBOUND_FETCH_TIMEOUT_MS:-8000}
       POLYMARKET_PRIVATE_KEY: ${POLYMARKET_PRIVATE_KEY:-}
       POLYMARKET_FUNDER_ADDRESS: ${POLYMARKET_FUNDER_ADDRESS:-}
       POLYMARKET_SIGNATURE_TYPE: ${POLYMARKET_SIGNATURE_TYPE:-}
@@ -37,11 +33,6 @@ services:
       CLOB_API_KEY: ${CLOB_API_KEY:-}
       CLOB_SECRET: ${CLOB_SECRET:-}
       CLOB_PASS_PHRASE: ${CLOB_PASS_PHRASE:-}
-      HTTP_PROXY: ""
-      HTTPS_PROXY: ""
-      NO_PROXY: "localhost,127.0.0.1,api,polymarket-executor"
-      http_proxy: ""
-      https_proxy: ""
-      no_proxy: "localhost,127.0.0.1,api,polymarket-executor"
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,api,polymarket-executor}
     ports:
       - "8787:8787"

@@ -38,11 +38,13 @@ type Config struct {
 	ShadowEntryHardVolGuard       bool    `json:"shadow_entry_hard_vol_guard"`
 	ShadowEntryStateTransition    bool    `json:"shadow_entry_state_transition"`
 	ShadowEntrySessionRouter      bool    `json:"shadow_entry_session_router"`
+	ShadowEntryPrecisionEnsemble  bool    `json:"shadow_entry_precision_ensemble"`
 	ShadowTradeBaseline           bool    `json:"shadow_trade_baseline"`
 	ShadowTradeAsymmetric         bool    `json:"shadow_trade_asymmetric"`
 	ShadowTradeHardVolGuard       bool    `json:"shadow_trade_hard_vol_guard"`
 	ShadowTradeStateTransition    bool    `json:"shadow_trade_state_transition"`
 	ShadowTradeSessionRouter      bool    `json:"shadow_trade_session_router"`
+	ShadowTradePrecisionEnsemble  bool    `json:"shadow_trade_precision_ensemble"`
 }
 
 type Features struct {
@@ -138,6 +140,8 @@ func scoreByRuleMode(rule Rule, f Features, ticks []marketdata.PriceTick, now ti
 		return scoreFromStateTransitions(f, ticks, now)
 	case "session_router":
 		return scoreFromSessionRouter(f, ticks, now)
+	case "precision_ensemble":
+		return scoreFromPrecisionEnsemble(f, ticks, now)
 	default:
 		return scoreFromFeatures(f), nil, nil
 	}
@@ -362,6 +366,91 @@ func scoreFromSessionRouter(f Features, ticks []marketdata.PriceTick, now time.T
 	return routedScore, reasons, &confidence
 }
 
+func scoreFromPrecisionEnsemble(f Features, ticks []marketdata.PriceTick, now time.Time) (int, []string, *float64) {
+	type vote struct {
+		name       string
+		prediction Direction
+		score      int
+	}
+
+	sourceRules := []Rule{
+		BaselineRule(),
+		AsymmetricRule(),
+		HardVolGuardRule(),
+		StateTransitionTrapRule(),
+		SessionRouterRule(),
+	}
+	votes := make([]vote, 0, len(sourceRules))
+	upVotes := 0
+	downVotes := 0
+	hardVolPrediction := DirectionSKIP
+	stateTransitionScore := 0
+
+	for _, sourceRule := range sourceRules {
+		sourceScore, _, _ := scoreByRuleMode(sourceRule, f, ticks, now)
+		sourcePrediction := toPrediction(sourceScore, sourceRule)
+		if sourceRule.HardVolatilitySkipAbove > 0 && f.Volatility5m > sourceRule.HardVolatilitySkipAbove {
+			sourcePrediction = DirectionSKIP
+		}
+		votes = append(votes, vote{name: sourceRule.Name, prediction: sourcePrediction, score: sourceScore})
+		switch sourcePrediction {
+		case DirectionUP:
+			upVotes++
+		case DirectionDOWN:
+			downVotes++
+		}
+		if sourceRule.Name == HardVolGuardRule().Name {
+			hardVolPrediction = sourcePrediction
+		}
+		if sourceRule.Name == StateTransitionTrapRule().Name {
+			stateTransitionScore = sourceScore
+		}
+	}
+
+	allNegativeMomentum := f.Momentum1m < 0 && f.Momentum3m < 0 && f.Momentum5m < 0
+	reasons := []string{
+		fmt.Sprintf("ensemble_up_votes=%d", upVotes),
+		fmt.Sprintf("ensemble_down_votes=%d", downVotes),
+		fmt.Sprintf("hard_vol_vote=%s", hardVolPrediction),
+		fmt.Sprintf("state_transition_score=%d", stateTransitionScore),
+	}
+	for _, v := range votes {
+		reasons = append(reasons, fmt.Sprintf("vote_%s=%s:%d", v.name, v.prediction, v.score))
+	}
+
+	downSetup := downVotes >= 3 && upVotes == 0 && allNegativeMomentum
+	knownHardVolStateTrap := hardVolPrediction == DirectionSKIP && stateTransitionScore == -3
+	precisionConfirmed := hardVolPrediction == DirectionDOWN || stateTransitionScore == -4 || !knownHardVolStateTrap
+	if downSetup && precisionConfirmed {
+		confidence := 0.60 + math.Min(0.12, float64(downVotes-3)*0.04)
+		if hardVolPrediction == DirectionDOWN {
+			confidence += 0.06
+			reasons = append(reasons, "hard_vol_confirms_down")
+		}
+		if stateTransitionScore <= -4 {
+			confidence += 0.06
+			reasons = append(reasons, "strong_state_transition_down")
+		}
+		if confidence > maxConfidenceCap {
+			confidence = maxConfidenceCap
+		}
+		reasons = append(reasons, "precision_down_confirmed", fmt.Sprintf("mode_confidence=%.2f", confidence))
+		return -2, reasons, &confidence
+	}
+
+	if upVotes > 0 {
+		reasons = append(reasons, "precision_up_blocked_by_history")
+	}
+	if knownHardVolStateTrap {
+		reasons = append(reasons, "hard_vol_state_transition_trap_blocked")
+	}
+	if !allNegativeMomentum {
+		reasons = append(reasons, "negative_momentum_not_aligned")
+	}
+	reasons = append(reasons, "precision_no_trade")
+	return 0, reasons, ptrFloat(0)
+}
+
 func warsawHour(t time.Time) int {
 	location, err := time.LoadLocation("Europe/Warsaw")
 	if err != nil {
@@ -455,6 +544,8 @@ func ShadowEntryEnabled(cfg Config, strategyName string) bool {
 		return cfg.ShadowEntryStateTransition
 	case "session_router_v1":
 		return cfg.ShadowEntrySessionRouter
+	case "precision_ensemble_v1":
+		return cfg.ShadowEntryPrecisionEnsemble
 	default:
 		return false
 	}
@@ -472,6 +563,8 @@ func ShadowTradeEnabled(cfg Config, strategyName string) bool {
 		return cfg.ShadowTradeStateTransition
 	case "session_router_v1":
 		return cfg.ShadowTradeSessionRouter
+	case "precision_ensemble_v1":
+		return cfg.ShadowTradePrecisionEnsemble
 	default:
 		return false
 	}
@@ -538,6 +631,15 @@ func SessionRouterRule() Rule {
 	}
 }
 
+func PrecisionEnsembleRule() Rule {
+	return Rule{
+		Name:          "precision_ensemble_v1",
+		Mode:          "precision_ensemble",
+		UPThreshold:   1,
+		DOWNThreshold: -1,
+	}
+}
+
 func ExperimentRules() []Rule {
 	return []Rule{
 		BaselineRule(),
@@ -545,6 +647,7 @@ func ExperimentRules() []Rule {
 		HardVolGuardRule(),
 		StateTransitionTrapRule(),
 		SessionRouterRule(),
+		PrecisionEnsembleRule(),
 	}
 }
 

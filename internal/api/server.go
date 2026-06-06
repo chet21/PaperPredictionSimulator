@@ -269,11 +269,13 @@ func (s *Server) handleUpdateStrategyConfig(c *gin.Context) {
 		ShadowEntryHardVolGuard       *bool    `json:"shadow_entry_hard_vol_guard"`
 		ShadowEntryStateTransition    *bool    `json:"shadow_entry_state_transition"`
 		ShadowEntrySessionRouter      *bool    `json:"shadow_entry_session_router"`
+		ShadowEntryPrecisionEnsemble  *bool    `json:"shadow_entry_precision_ensemble"`
 		ShadowTradeBaseline           *bool    `json:"shadow_trade_baseline"`
 		ShadowTradeAsymmetric         *bool    `json:"shadow_trade_asymmetric"`
 		ShadowTradeHardVolGuard       *bool    `json:"shadow_trade_hard_vol_guard"`
 		ShadowTradeStateTransition    *bool    `json:"shadow_trade_state_transition"`
 		ShadowTradeSessionRouter      *bool    `json:"shadow_trade_session_router"`
+		ShadowTradePrecisionEnsemble  *bool    `json:"shadow_trade_precision_ensemble"`
 	}
 
 	var req updateStrategyConfigRequest
@@ -343,6 +345,9 @@ func (s *Server) handleUpdateStrategyConfig(c *gin.Context) {
 	if req.ShadowEntrySessionRouter != nil {
 		next.ShadowEntrySessionRouter = *req.ShadowEntrySessionRouter
 	}
+	if req.ShadowEntryPrecisionEnsemble != nil {
+		next.ShadowEntryPrecisionEnsemble = *req.ShadowEntryPrecisionEnsemble
+	}
 	if req.ShadowTradeBaseline != nil {
 		next.ShadowTradeBaseline = *req.ShadowTradeBaseline
 	}
@@ -357,6 +362,9 @@ func (s *Server) handleUpdateStrategyConfig(c *gin.Context) {
 	}
 	if req.ShadowTradeSessionRouter != nil {
 		next.ShadowTradeSessionRouter = *req.ShadowTradeSessionRouter
+	}
+	if req.ShadowTradePrecisionEnsemble != nil {
+		next.ShadowTradePrecisionEnsemble = *req.ShadowTradePrecisionEnsemble
 	}
 
 	if next.MinConfidence < 0 || next.MinConfidence > 1 || next.VirtualAmount <= 0 {

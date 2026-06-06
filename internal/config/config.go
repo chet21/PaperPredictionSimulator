@@ -47,6 +47,8 @@ type AppConfig struct {
 	LiveTradingDashboardWebhook bool
 	HTTPProxyURL                string
 	HTTPSProxyURL               string
+	HTTPSProxies                string
+	ProxyPreferCountry          string
 	NoProxy                     string
 }
 
@@ -93,6 +95,8 @@ func Load() AppConfig {
 		LiveTradingDashboardWebhook: getEnvBool("LIVE_TRADING_DASHBOARD_WEBHOOK_ENABLED", false),
 		HTTPProxyURL:                getEnv("HTTP_PROXY", ""),
 		HTTPSProxyURL:               getEnv("HTTPS_PROXY", ""),
+		HTTPSProxies:                getEnv("HTTPS_PROXIES", ""),
+		ProxyPreferCountry:          getEnv("PROXY_PREFER_COUNTRY", "AT"),
 		NoProxy:                     getEnv("NO_PROXY", ""),
 	}
 }

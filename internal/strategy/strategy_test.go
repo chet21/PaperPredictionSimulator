@@ -125,3 +125,29 @@ func TestSessionRouterUsesHardVolGuardAtNight(t *testing.T) {
 		t.Fatalf("expected night route reason, got %s", decision.Reason)
 	}
 }
+
+func TestPrecisionEnsembleConfirmsAlignedDownConsensus(t *testing.T) {
+	now := time.Date(2026, 6, 2, 12, 0, 0, 0, time.UTC)
+	ticks := sampleTicks(now, []float64{105, 104.9, 104.8, 104.7, 104.6, 104.5})
+	v1 := V1{Config: Config{MinConfidence: 0.1, VirtualAmount: 10}}
+	decision := v1.DecideWithRule(now, ticks, PrecisionEnsembleRule())
+	if decision.Prediction != DirectionDOWN {
+		t.Fatalf("expected precision ensemble DOWN, got %s (%s)", decision.Prediction, decision.Reason)
+	}
+	if !strings.Contains(decision.Reason, "precision_down_confirmed") {
+		t.Fatalf("expected precision confirmation reason, got %s", decision.Reason)
+	}
+}
+
+func TestPrecisionEnsembleBlocksUpByDefault(t *testing.T) {
+	now := time.Date(2026, 6, 2, 12, 0, 0, 0, time.UTC)
+	ticks := sampleTicks(now, []float64{100, 100.1, 100.2, 100.3, 100.4, 100.5})
+	v1 := V1{Config: Config{MinConfidence: 0.1, VirtualAmount: 10}}
+	decision := v1.DecideWithRule(now, ticks, PrecisionEnsembleRule())
+	if decision.Prediction != DirectionSKIP {
+		t.Fatalf("expected precision ensemble to skip UP setup, got %s (%s)", decision.Prediction, decision.Reason)
+	}
+	if !strings.Contains(decision.Reason, "precision_up_blocked_by_history") {
+		t.Fatalf("expected UP block reason, got %s", decision.Reason)
+	}
+}

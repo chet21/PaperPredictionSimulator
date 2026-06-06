@@ -236,11 +236,13 @@ CREATE TABLE IF NOT EXISTS strategy_configs (
   shadow_entry_hard_vol_guard INTEGER NOT NULL DEFAULT 0,
   shadow_entry_state_transition INTEGER NOT NULL DEFAULT 0,
   shadow_entry_session_router INTEGER NOT NULL DEFAULT 0,
+  shadow_entry_precision_ensemble INTEGER NOT NULL DEFAULT 0,
   shadow_trade_baseline INTEGER NOT NULL DEFAULT 0,
   shadow_trade_asymmetric INTEGER NOT NULL DEFAULT 0,
   shadow_trade_hard_vol_guard INTEGER NOT NULL DEFAULT 0,
   shadow_trade_state_transition INTEGER NOT NULL DEFAULT 0,
   shadow_trade_session_router INTEGER NOT NULL DEFAULT 0,
+  shadow_trade_precision_ensemble INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
   is_active INTEGER NOT NULL DEFAULT 1
 );
@@ -384,14 +386,16 @@ CREATE INDEX IF NOT EXISTS idx_trade_executions_prediction_id ON trade_execution
 				shadow_entry_hard_vol_guard,
 				shadow_entry_state_transition,
 				shadow_entry_session_router,
+				shadow_entry_precision_ensemble,
 				shadow_trade_baseline,
 				shadow_trade_asymmetric,
 				shadow_trade_hard_vol_guard,
 				shadow_trade_state_transition,
 				shadow_trade_session_router,
+				shadow_trade_precision_ensemble,
 				updated_at,
 				is_active
-			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
+			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
 			0.4,
 			10,
 			1,
@@ -405,6 +409,8 @@ CREATE INDEX IF NOT EXISTS idx_trade_executions_prediction_id ON trade_execution
 			1.0,
 			1.0,
 			1.0,
+			0,
+			0,
 			0,
 			0,
 			0,
@@ -1339,11 +1345,13 @@ func (s *Store) GetStrategyConfig(ctx context.Context) (strategy.Config, error) 
 			shadow_entry_hard_vol_guard,
 			shadow_entry_state_transition,
 			shadow_entry_session_router,
+			shadow_entry_precision_ensemble,
 			shadow_trade_baseline,
 			shadow_trade_asymmetric,
 			shadow_trade_hard_vol_guard,
 			shadow_trade_state_transition,
-			shadow_trade_session_router
+			shadow_trade_session_router,
+			shadow_trade_precision_ensemble
 		 FROM strategy_configs
 		 WHERE is_active=1
 		 ORDER BY id DESC
@@ -1358,11 +1366,13 @@ func (s *Store) GetStrategyConfig(ctx context.Context) (strategy.Config, error) 
 		shadowEntryHardVolGuard       int
 		shadowEntryStateTransition    int
 		shadowEntrySessionRouter      int
+		shadowEntryPrecisionEnsemble  int
 		shadowTradeBaseline           int
 		shadowTradeAsymmetric         int
 		shadowTradeHardVolGuard       int
 		shadowTradeStateTransition    int
 		shadowTradeSessionRouter      int
+		shadowTradePrecisionEnsemble  int
 	)
 	if err := row.Scan(
 		&cfg.MinConfidence,
@@ -1383,11 +1393,13 @@ func (s *Store) GetStrategyConfig(ctx context.Context) (strategy.Config, error) 
 		&shadowEntryHardVolGuard,
 		&shadowEntryStateTransition,
 		&shadowEntrySessionRouter,
+		&shadowEntryPrecisionEnsemble,
 		&shadowTradeBaseline,
 		&shadowTradeAsymmetric,
 		&shadowTradeHardVolGuard,
 		&shadowTradeStateTransition,
 		&shadowTradeSessionRouter,
+		&shadowTradePrecisionEnsemble,
 	); err != nil {
 		return cfg, err
 	}
@@ -1398,11 +1410,13 @@ func (s *Store) GetStrategyConfig(ctx context.Context) (strategy.Config, error) 
 	cfg.ShadowEntryHardVolGuard = intToBool(shadowEntryHardVolGuard)
 	cfg.ShadowEntryStateTransition = intToBool(shadowEntryStateTransition)
 	cfg.ShadowEntrySessionRouter = intToBool(shadowEntrySessionRouter)
+	cfg.ShadowEntryPrecisionEnsemble = intToBool(shadowEntryPrecisionEnsemble)
 	cfg.ShadowTradeBaseline = intToBool(shadowTradeBaseline)
 	cfg.ShadowTradeAsymmetric = intToBool(shadowTradeAsymmetric)
 	cfg.ShadowTradeHardVolGuard = intToBool(shadowTradeHardVolGuard)
 	cfg.ShadowTradeStateTransition = intToBool(shadowTradeStateTransition)
 	cfg.ShadowTradeSessionRouter = intToBool(shadowTradeSessionRouter)
+	cfg.ShadowTradePrecisionEnsemble = intToBool(shadowTradePrecisionEnsemble)
 	return strategy.NormalizeConfig(cfg), nil
 }
 
@@ -1437,14 +1451,16 @@ func (s *Store) UpdateStrategyConfig(ctx context.Context, cfg strategy.Config) e
 			shadow_entry_hard_vol_guard,
 			shadow_entry_state_transition,
 			shadow_entry_session_router,
+			shadow_entry_precision_ensemble,
 			shadow_trade_baseline,
 			shadow_trade_asymmetric,
 			shadow_trade_hard_vol_guard,
 			shadow_trade_state_transition,
 			shadow_trade_session_router,
+			shadow_trade_precision_ensemble,
 			updated_at,
 			is_active
-		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
+		) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
 		cfg.MinConfidence,
 		cfg.VirtualAmount,
 		cfg.PaperEntryAmount,
@@ -1463,11 +1479,13 @@ func (s *Store) UpdateStrategyConfig(ctx context.Context, cfg strategy.Config) e
 		boolToInt(cfg.ShadowEntryHardVolGuard),
 		boolToInt(cfg.ShadowEntryStateTransition),
 		boolToInt(cfg.ShadowEntrySessionRouter),
+		boolToInt(cfg.ShadowEntryPrecisionEnsemble),
 		boolToInt(cfg.ShadowTradeBaseline),
 		boolToInt(cfg.ShadowTradeAsymmetric),
 		boolToInt(cfg.ShadowTradeHardVolGuard),
 		boolToInt(cfg.ShadowTradeStateTransition),
 		boolToInt(cfg.ShadowTradeSessionRouter),
+		boolToInt(cfg.ShadowTradePrecisionEnsemble),
 		nowString(),
 	); err != nil {
 		return err
@@ -1523,11 +1541,13 @@ func (s *Store) ensureStrategyConfigColumns() error {
 		"shadow_entry_hard_vol_guard":       "ALTER TABLE strategy_configs ADD COLUMN shadow_entry_hard_vol_guard INTEGER NOT NULL DEFAULT 0",
 		"shadow_entry_state_transition":     "ALTER TABLE strategy_configs ADD COLUMN shadow_entry_state_transition INTEGER NOT NULL DEFAULT 0",
 		"shadow_entry_session_router":       "ALTER TABLE strategy_configs ADD COLUMN shadow_entry_session_router INTEGER NOT NULL DEFAULT 0",
+		"shadow_entry_precision_ensemble":   "ALTER TABLE strategy_configs ADD COLUMN shadow_entry_precision_ensemble INTEGER NOT NULL DEFAULT 0",
 		"shadow_trade_baseline":             "ALTER TABLE strategy_configs ADD COLUMN shadow_trade_baseline INTEGER NOT NULL DEFAULT 0",
 		"shadow_trade_asymmetric":           "ALTER TABLE strategy_configs ADD COLUMN shadow_trade_asymmetric INTEGER NOT NULL DEFAULT 0",
 		"shadow_trade_hard_vol_guard":       "ALTER TABLE strategy_configs ADD COLUMN shadow_trade_hard_vol_guard INTEGER NOT NULL DEFAULT 0",
 		"shadow_trade_state_transition":     "ALTER TABLE strategy_configs ADD COLUMN shadow_trade_state_transition INTEGER NOT NULL DEFAULT 0",
 		"shadow_trade_session_router":       "ALTER TABLE strategy_configs ADD COLUMN shadow_trade_session_router INTEGER NOT NULL DEFAULT 0",
+		"shadow_trade_precision_ensemble":   "ALTER TABLE strategy_configs ADD COLUMN shadow_trade_precision_ensemble INTEGER NOT NULL DEFAULT 0",
 	}
 
 	existing := map[string]bool{}

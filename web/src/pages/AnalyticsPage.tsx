@@ -2,7 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import api from "../api/client";
 import type { AnalyticsDiagnostics, AnalyticsSummary, Direction, StrategyConfig, StrategyExperiment } from "../types";
 
-type StrategyKey = "baseline_abs2" | "asym_up2_down1" | "hard_vol_guard_up2_down1" | "state_transition_trap_v1" | "session_router_v1";
+type StrategyKey =
+  | "baseline_abs2"
+  | "asym_up2_down1"
+  | "hard_vol_guard_up2_down1"
+  | "state_transition_trap_v1"
+  | "session_router_v1"
+  | "precision_ensemble_v1";
 type DiagnosisStatus = "good" | "watch" | "cooldown" | "collecting";
 
 interface WindowStats {
@@ -27,7 +33,14 @@ interface DiagnosisRow {
   reason: string;
 }
 
-const strategyOrder: StrategyKey[] = ["baseline_abs2", "asym_up2_down1", "hard_vol_guard_up2_down1", "state_transition_trap_v1", "session_router_v1"];
+const strategyOrder: StrategyKey[] = [
+  "baseline_abs2",
+  "asym_up2_down1",
+  "hard_vol_guard_up2_down1",
+  "state_transition_trap_v1",
+  "session_router_v1",
+  "precision_ensemble_v1"
+];
 
 export default function AnalyticsPage() {
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
