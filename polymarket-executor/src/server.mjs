@@ -112,7 +112,10 @@ async function createClient() {
   }
 
   const account = privateKeyToAccount(privateKey);
-  const signer = createWalletClient({ account, transport: viemHttp(rpcUrl) });
+  const signer = createWalletClient({
+    account,
+    transport: viemHttp(rpcUrl),
+  });
   const signatureType = optionalIntEnv("POLYMARKET_SIGNATURE_TYPE");
   const funderAddress = envString("POLYMARKET_FUNDER_ADDRESS", "");
   const baseOptions = {

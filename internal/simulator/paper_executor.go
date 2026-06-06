@@ -20,6 +20,7 @@ type PaperPolymarketConfig struct {
 	SlugPattern string
 	SlippageBps float64
 	FeeBps      float64
+	Client      *http.Client
 }
 
 type PaperPolymarketEntry struct {
@@ -60,7 +61,11 @@ func CreatePaperPolymarketEntry(
 	reqCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 
-	snapshot, err := marketdata.FetchPolymarketRoundSnapshot(reqCtx, &http.Client{Timeout: 4 * time.Second}, cfg.BaseURL, cfg.SeriesSlug, cfg.SlugPattern, round.StartTime)
+	client := cfg.Client
+	if client == nil {
+		client = &http.Client{Timeout: 4 * time.Second}
+	}
+	snapshot, err := marketdata.FetchPolymarketRoundSnapshot(reqCtx, client, cfg.BaseURL, cfg.SeriesSlug, cfg.SlugPattern, round.StartTime)
 	if err != nil {
 		return PaperPolymarketEntry{Status: "no_fill", Reason: fmt.Sprintf("snapshot_error=%v", err)}
 	}

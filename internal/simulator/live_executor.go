@@ -25,6 +25,7 @@ type LiveTradingConfig struct {
 	MaxPrice        float64
 	MinRoundSeconds int
 	Timeout         time.Duration
+	Client          *http.Client
 }
 
 type LiveTradeRequest struct {
@@ -171,7 +172,11 @@ func ExecuteLiveTrade(ctx context.Context, cfg LiveTradingConfig, req LiveTradeR
 		httpReq.Header.Set("X-Executor-Secret", secret)
 	}
 
-	resp, err := http.DefaultClient.Do(httpReq)
+	client := cfg.Client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return LiveTradeResponse{Status: "error", ErrorMessage: err.Error()}, string(body), err
 	}

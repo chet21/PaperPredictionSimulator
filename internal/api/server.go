@@ -29,6 +29,7 @@ type MarketReferenceConfig struct {
 	PolymarketURL    string
 	PolymarketSeries string
 	PolymarketSlug   string
+	Client           *http.Client
 }
 
 type ExecutionModePolicy struct {
@@ -85,9 +86,13 @@ func (s *Server) handleMarketCurrent(c *gin.Context) {
 	view := MarketCurrentView{Tick: tick}
 
 	if s.MarketRef.Enabled {
+		client := s.MarketRef.Client
+		if client == nil {
+			client = &http.Client{Timeout: 4 * time.Second}
+		}
 		ref, refErr := marketdata.FetchPolymarketRoundSnapshot(
 			c.Request.Context(),
-			&http.Client{Timeout: 4 * time.Second},
+			client,
 			s.MarketRef.PolymarketURL,
 			s.MarketRef.PolymarketSeries,
 			s.MarketRef.PolymarketSlug,

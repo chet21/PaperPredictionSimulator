@@ -45,6 +45,9 @@ type AppConfig struct {
 	LiveTradingMinRoundSeconds  int
 	LiveTradingTimeoutSeconds   int
 	LiveTradingDashboardWebhook bool
+	HTTPProxyURL                string
+	HTTPSProxyURL               string
+	NoProxy                     string
 }
 
 func Load() AppConfig {
@@ -88,6 +91,9 @@ func Load() AppConfig {
 		LiveTradingMinRoundSeconds:  getEnvInt("LIVE_TRADING_MIN_ROUND_SECONDS", 30),
 		LiveTradingTimeoutSeconds:   getEnvInt("LIVE_TRADING_TIMEOUT_SECONDS", 4),
 		LiveTradingDashboardWebhook: getEnvBool("LIVE_TRADING_DASHBOARD_WEBHOOK_ENABLED", false),
+		HTTPProxyURL:                getEnv("HTTP_PROXY", ""),
+		HTTPSProxyURL:               getEnv("HTTPS_PROXY", ""),
+		NoProxy:                     getEnv("NO_PROXY", ""),
 	}
 }
 

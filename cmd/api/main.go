@@ -8,8 +8,11 @@ import (
 	"syscall"
 	"time"
 
+	"net/http"
+
 	"btc-paper-simulator/internal/api"
 	"btc-paper-simulator/internal/config"
+	"btc-paper-simulator/internal/httpclient"
 	"btc-paper-simulator/internal/marketdata"
 	"btc-paper-simulator/internal/simulator"
 	"btc-paper-simulator/internal/storage"
@@ -17,6 +20,8 @@ import (
 
 func main() {
 	cfg := config.Load()
+	proxyCfg := httpclient.ProxyConfigFromApp(cfg.HTTPProxyURL, cfg.HTTPSProxyURL, cfg.NoProxy)
+	outboundClient := httpclient.New(8*time.Second, proxyCfg)
 
 	store, err := storage.New(cfg.DatabasePath)
 	if err != nil {
@@ -35,12 +40,12 @@ func main() {
 	case "simulated":
 		provider = marketdata.SimulatedProvider{Interval: time.Duration(cfg.TickInterval) * time.Second, StartAt: 60000}
 	case "binance":
-		provider = buildBinanceProvider(cfg, false)
+		provider = buildBinanceProvider(cfg, false, outboundClient)
 	case "polymarket":
-		provider = buildBinanceProvider(cfg, true)
+		provider = buildBinanceProvider(cfg, true, outboundClient)
 	default:
 		if cfg.UseBinance {
-			provider = buildBinanceProvider(cfg, cfg.PolymarketRoundSync)
+			provider = buildBinanceProvider(cfg, cfg.PolymarketRoundSync, outboundClient)
 		} else {
 			provider = marketdata.SimulatedProvider{Interval: time.Duration(cfg.TickInterval) * time.Second, StartAt: 60000}
 		}
@@ -58,6 +63,7 @@ func main() {
 			SlugPattern: cfg.PolymarketSlugPattern,
 			SlippageBps: cfg.PaperPolymarketSlippageBps,
 			FeeBps:      cfg.PaperPolymarketFeeBps,
+			Client:      outboundClient,
 		},
 		LiveTrading: simulator.LiveTradingConfig{
 			Enabled:         cfg.LiveTradingEnabled,
@@ -70,6 +76,7 @@ func main() {
 			MaxPrice:        cfg.LiveTradingMaxPrice,
 			MinRoundSeconds: cfg.LiveTradingMinRoundSeconds,
 			Timeout:         time.Duration(cfg.LiveTradingTimeoutSeconds) * time.Second,
+			Client:          outboundClient,
 		},
 		AutoLearn: simulator.AutoLearnConfig{
 			Enabled:            cfg.AutoLearnEnabled,
@@ -92,6 +99,7 @@ func main() {
 		PolymarketURL:    cfg.PolymarketBaseURL,
 		PolymarketSeries: cfg.PolymarketSeriesSlug,
 		PolymarketSlug:   cfg.PolymarketSlugPattern,
+		Client:           outboundClient,
 	}, api.ExecutionModePolicy{
 		WebhookAllowed:    cfg.LiveTradingDashboardWebhook,
 		WebhookConfigured: strings.TrimSpace(cfg.LiveTradingExecutorURL) != "",
@@ -104,11 +112,12 @@ func main() {
 	}
 }
 
-func buildBinanceProvider(cfg config.AppConfig, forcePolymarketRounds bool) marketdata.Provider {
+func buildBinanceProvider(cfg config.AppConfig, forcePolymarketRounds bool, client *http.Client) marketdata.Provider {
 	usePolymarketRounds := forcePolymarketRounds || cfg.PolymarketRoundSync
 
 	provider := marketdata.BinanceProvider{
 		Interval: time.Duration(cfg.TickInterval) * time.Second,
+		Client:   client,
 	}
 	if usePolymarketRounds {
 		provider.SourceLabel = "binance_polymarket_rounds"
@@ -116,7 +125,9 @@ func buildBinanceProvider(cfg config.AppConfig, forcePolymarketRounds bool) mark
 			BaseURL:     cfg.PolymarketBaseURL,
 			SeriesSlug:  cfg.PolymarketSeriesSlug,
 			SlugPattern: cfg.PolymarketSlugPattern,
+			Client:      client,
 		}
 	}
 	return provider
 }
+
